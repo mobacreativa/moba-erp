@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace Moba;
+require_once __DIR__ . '/SupplierSync.php';
 use PDO;
 use InvalidArgumentException;
 
@@ -34,6 +35,14 @@ final class Quotes
             unset($entry);
             $input['quantity'] = $quantity;
             $input['distribution'] = $distribution;
+            // Productos de proveedor sincronizado: coste exacto según el precio de cada color y talla.
+            try {
+                $variants = array_map(fn($d) => ['color_code' => $this->records->get('color', (string) $d['color_id'])['code'], 'size_name' => $this->records->get('size', (string) $d['size_id'])['name'], 'quantity' => (int) $d['quantity']], $distribution);
+                $exact = (new SupplierSync($this->db, $this->records))->variantCost($product, $variants);
+                if ($exact !== null) { $product['cost'] = $exact; $input['cost_source'] = 'variants'; }
+            } catch (\PDOException) {
+                // Sin la tabla supplier_items (migración 005 pendiente) se usa el coste base del producto.
+            }
         }
         return Pricing::line($product,$input,$this->records->all('rate'));
     }

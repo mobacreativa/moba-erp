@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = value => value == null ? 'Coste pendiente' : new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR'}).format(value);
-const labels = {product:'Productos y servicios',rate:'Tarifas y costes',supplier:'Proveedores',brand:'Marcas',color:'Colores',size:'Tallas',settings:'Datos de empresa',quotes:'Presupuestos',home:'Inicio',configuration:'Configuración general',new:'Nuevo presupuesto'};
+const labels = {product:'Productos y servicios',rate:'Tarifas y costes',supplier:'Proveedores',brand:'Marcas',color:'Colores',size:'Tallas',settings:'Datos de empresa',roly:'Sincronización Roly',quotes:'Presupuestos',home:'Inicio',configuration:'Configuración general',new:'Nuevo presupuesto'};
 const statuses = {draft:'Borrador',issued:'Emitido',accepted:'Aceptado',rejected:'Rechazado',cancelled:'Anulado'};
 let data, view='home', editing, draft, calculated, filter='';
 function notice(message='',error=false){$('notice').textContent=message;$('notice').className=error?'error':'success';}
@@ -28,9 +28,24 @@ function show(target,remember=true){
   $('go-back').hidden=target==='home';
   view=target;filter='';$('title').textContent=labels[target]||target;
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===target));
-  if(target==='configuration')configuration();else if(target==='home')home();else if(target==='quotes')quotes();else if(target==='new'){draft={date:new Date().toLocaleDateString('en-CA'),valid_days:30,lines:[]};quoteEditor();}else catalog();
+  if(target==='configuration')configuration();else if(target==='roly')rolyStatus();else if(target==='home')home();else if(target==='quotes')quotes();else if(target==='new'){draft={date:new Date().toLocaleDateString('en-CA'),valid_days:30,lines:[]};quoteEditor();}else catalog();
 }
-function configuration(){ $('content').innerHTML=`<div class="grid">${data.actor?.role==='admin'?'<a class="card button" href="/?view=team&amp;section=users">Usuarios</a>':''}${['product','rate','brand','color','size','settings'].map(k=>`<button class="card" data-view="${k}">${labels[k]}</button>`).join('')}</div>`; }
+function configuration(){ $('content').innerHTML=`<div class="grid">${data.actor?.role==='admin'?'<a class="card button" href="/?view=team&amp;section=users">Usuarios</a>':''}${['product','rate','brand','color','size','settings'].map(k=>`<button class="card" data-view="${k}">${labels[k]}</button>`).join('')}${data.actor?.role==='admin'?`<button class="card" data-view="roly">${labels.roly}</button>`:''}</div>`; }
+const fmtDay=v=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(v||'');return m?`${m[3]}/${m[2]}/${m[1]}`:''};
+async function rolyStatus(){
+  $('content').innerHTML='<p class="muted">Cargando…</p>';
+  let st;try{st=await api('supplier_status');}catch(e){$('content').innerHTML=`<p class="error">${esc(e.message)}</p>`;return;}
+  const link='<a href="https://github.com/mobacreativa/moba-erp/actions/workflows/roly.yml" target="_blank" rel="noopener">GitHub → Actions → Sincronizar Roly</a>';
+  const states={running:'En curso',done:'Completada',incomplete:'Incompleta (no se retiró ningún producto)'};
+  const s=st?.summary||{};
+  $('content').innerHTML=st?.missing_table?`<div class="card"><p>Falta importar <code>database/005_supplier_items.sql</code> en phpMyAdmin para activar la sincronización con Roly.</p></div>`
+   :`<div class="card"><h2>Catálogo, costes y stock de Roly y Stamina</h2>${st?`<p><strong>Última sincronización:</strong> ${esc(fmtDay(st.started_at))} ${esc((st.started_at||'').slice(11,16))} · ${esc(states[st.status]||st.status)}</p><p><strong>En el ERP:</strong> ${st.products} modelos · ${st.skus} variantes con precio y stock (almacén de Murcia).</p>${st.summary?`<p class="muted">Retirados en la última sincronización: ${s.deactivated||0}.</p>`:''}`:'<p>Todavía no se ha recibido ninguna sincronización.</p>'}<p class="muted">Se ejecuta cada día de madrugada. Para lanzarla ahora: ${link} → <em>Run workflow</em>. Los productos se enlazan por modelo; la sincronización solo actualiza coste, colores, tallas y si está activo. Si desactivas un producto a mano, no se vuelve a activar.</p></div>`;
+}
+async function variantsTable(model){
+  let rows=[];try{rows=await api('supplier_variants&model='+encodeURIComponent(model));}catch{return '<p class="muted">No se pudieron cargar las variantes.</p>';}
+  if(!rows.length)return '<p class="muted">Sin variantes sincronizadas todavía.</p>';
+  return `<div class="scroll variants"><table><thead><tr><th>Color</th><th>Talla</th><th>Coste ud.</th><th>Stock Murcia</th><th>Próxima entrada</th></tr></thead><tbody>${rows.map(v=>`<tr><td>${esc(v.color_code+' · '+v.color_name)}</td><td>${esc(v.size_name)}</td><td class="money">${v.price_unit==null?'—':money(Number(v.price_unit))}</td><td>${v.onhand==null?'—':Number(v.onhand).toLocaleString('es-ES')}</td><td>${v.incoming_date?esc(fmtDay(v.incoming_date))+(v.incoming_qty?' · '+Number(v.incoming_qty).toLocaleString('es-ES')+' uds.':''):'—'}</td></tr>`).join('')}</tbody></table></div>`;
+}
 function home(){
   const pending=data.quote.filter(q=>['draft','issued'].includes(q.status));
   $('content').innerHTML=`<div class="grid">${[['Catálogo',data.product.filter(x=>x.active).length],['Clientes',data.customers.length],['Presupuestos pendientes',pending.length],['Aceptados',data.quote.filter(q=>q.status==='accepted').length]].map(([t,n])=>`<div class="card">${t}<b class="metric">${n}</b></div>`).join('')}</div><div class="card toolbar">${button('Ver presupuestos','quotes')}<a class="button" href="/?view=customers">Gestionar clientes</a></div><div class="card"><h2>Presupuestos recientes</h2>${quoteTable(data.quote.slice(0,8))}</div><p class="muted">Los datos se guardan en el servidor. Cada modificación conserva una versión anterior. Las tarifas de venta no se consideran costes de producción.</p>`;
@@ -63,6 +78,7 @@ function edit(kind,id='',duplicate=false){
   $('fields').innerHTML=`<h2>${r.id?'Editar':'Añadir'} · ${labels[kind]}</h2><div class="fields">${fields}</div><p id="formerror" role="alert" class="error" hidden></p>`;
   if(kind==='product')refreshColors(r.color_ids||[]);
   $('editor').showModal();
+  if(kind==='product'&&r.source==='roly'&&r.supplier_model){const box=document.createElement('fieldset');box.className='full';box.innerHTML=`<legend>Variantes de Roly · ${esc(r.supplier_model)} (sincronizado, solo lectura)</legend><p class="muted">El coste del producto es el precio más habitual entre sus variantes. En los presupuestos se usa el precio exacto de cada color y talla.</p><div id="variants"><p class="muted">Cargando…</p></div>`;$('fields').querySelector('.fields').append(box);variantsTable(r.supplier_model).then(h=>{const el=$('variants');if(el)el.innerHTML=h;});}
 }
 function refreshColors(selected){const supplier=$('editform').elements.color_supplier_id.value;$('colorchoices').innerHTML=chips('color_ids',data.color.filter(x=>x.active&&x.supplier_id===supplier),selected);}
 async function saveRecord(event){
@@ -105,6 +121,13 @@ function productConfiguration(){
   const groups=new Map();data.rate.filter(r=>r.active&&(p.techniques||[]).includes(r.technique)).forEach(r=>groups.set([r.technique,r.zone,r.size].join('|'),r));
   html+=`<fieldset><legend>Personalización · selecciona zonas y tamaños</legend>${[...groups.values()].map((r,i)=>`<div class="card"><label><input class="personalization" type="checkbox" data-rate="${r.id}"> ${esc(r.technique+' · '+r.zone+' · '+r.size)} (${r.basis==='sale'?'tarifa de venta':'coste'})</label>${r.unit==='cm2'?input('pw_'+r.id,'Ancho impresión cm','','number','min="0.01" step="0.01"')+input('ph_'+r.id,'Alto impresión cm','','number','min="0.01" step="0.01"'):r.unit==='minute'?input('minutes_'+r.id,'Minutos por unidad','','number','min="0.01" step="0.01"'):''}</div>`).join('')||'<p class="muted">No hay tarifas de técnicas compatibles. Puedes crearlas en Tarifas y costes.</p>'}</fieldset><div class="toolbar">${button('Calcular precio','calculate')}</div><div id="calculation" aria-live="polite"></div>`;
   $('configuration').innerHTML=html;
+  if(p.source==='roly'&&p.supplier_model)annotateStock(p);
+}
+async function annotateStock(p){
+  let rows=[];try{rows=await api('supplier_variants&model='+encodeURIComponent(p.supplier_model));}catch{return;}
+  const byKey=new Map(rows.map(v=>[v.color_code+'|'+v.size_name,v]));
+  document.querySelectorAll('#configuration input.qty').forEach(el=>{const c=find('color',el.dataset.color),s=find('size',el.dataset.size);const v=c&&s&&byKey.get(c.code+'|'+s.name);if(!v)return;const small=document.createElement('small');small.className='stock'+(v.onhand!=null&&v.onhand<=0?' none':'');small.textContent=v.onhand==null?'':'Stock '+Number(v.onhand).toLocaleString('es-ES');el.after(small);});
+  const legend=document.querySelector('#configuration .distribution')?.closest('fieldset')?.querySelector('legend');if(legend)legend.textContent='Reparto por color y talla · coste exacto de Roly por variante y stock de Murcia';
 }
 function configurationInput(){
   const f=new FormData($('editform'));const x=Object.fromEntries(f);if(x.margin==='')delete x.margin;

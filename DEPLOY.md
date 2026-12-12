@@ -66,3 +66,24 @@ Cuando alguien asigna (o reasigna) desde el ERP una orden de trabajo o una tarea
 3. Opcional, en `config/local.php`: `'admin_email' => 'correo@mobacreativa.com',` para que el administrador principal también reciba avisos de tareas; y `'mail' => ['enabled' => false],` para desactivar todos los envíos.
 
 Los correos salen con `mail()` del hosting, que firma con el SPF y DKIM del dominio en cPanel. Si alguno llega a spam, revisar en cPanel > Email Deliverability que mobacreativa.com aparece como válido.
+
+## Sincronización con Roly
+
+El hosting no puede conectarse al puerto 2096 de la API de Roly, así que la sincronización la ejecuta GitHub Actions (`.github/workflows/roly.yml`) cada día a las 04:23 UTC: inicia sesión en Roly, descarga catálogo y tarifa de Roly y Stamina y el stock del almacén de Murcia (2010), y lo envía al ERP en bloques firmados (`/?webhook=roly`, HMAC con marca de tiempo). El script nunca escribe precios ni artículos en el registro de GitHub (el repositorio es público), solo totales.
+
+- Un producto por modelo, con proveedor «Roly (Gorfactory)», marca Roly o Stamina, colores y tallas. Si ya existía un producto con la misma referencia, se enlaza.
+- La sincronización solo gestiona coste, colores, tallas, marca, proveedor y si está activo. Nombre, márgenes, PVP, técnicas y notas son del usuario.
+- Coste del producto: el precio más habitual entre sus variantes. En los presupuestos con reparto por color y talla se usa el precio exacto de cada variante (salvo coste manual).
+- Precio, stock y próxima entrada de cada variante se guardan en `supplier_items`, sin crear versiones.
+- Los modelos que desaparecen de Roly se desactivan solo si la sincronización llegó completa; si vuelven, se reactivan. Un producto desactivado a mano no se reactiva.
+- Estado: Configuración general > Sincronización Roly.
+
+Puesta en marcha:
+
+1. Exportar la base de datos e importar `database/005_supplier_items.sql` con phpMyAdmin (se puede importar más de una vez).
+2. Generar una clave aleatoria en la Terminal de cPanel con `openssl rand -hex 32`.
+3. Añadir a `config/local.php`, dentro del array: `'roly' => ['sync_secret' => 'LA_CLAVE_GENERADA'],`.
+4. En GitHub > Settings > Environments > production > Environment secrets, crear `ROLY_SYNC_SECRET` (la misma clave), `ROLY_USERNAME` y `ROLY_PASSWORD` (usuario y contraseña de la extranet de Roly, con acceso a la API activado por el comercial).
+5. GitHub > Actions > Sincronizar Roly > Run workflow, y comprobar que termina en verde y el resumen en Configuración general > Sincronización Roly.
+
+GitHub desactiva las tareas programadas de un repositorio público tras 60 días sin actividad y avisa por correo; basta con reactivarla en Actions.
