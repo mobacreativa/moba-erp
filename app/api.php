@@ -77,9 +77,12 @@ try {
 
         } elseif ($action === 'supplier_variants') {
             // Variantes del proveedor (sin la migración 005 se devuelve una lista vacía).
-            try { $result=(new \Moba\SupplierSync($db,$records))->variants(substr(field($_GET,'model'),0,40)); } catch (\PDOException) { $result=[]; }
+            try { $result=(new \Moba\SupplierSync($db,$records,field($_GET,'supplier') ?: 'roly'))->variants(substr(field($_GET,'model'),0,40)); } catch (\PDOException) { $result=[]; }
         } elseif ($action === 'supplier_status') {
-            try { $result=(new \Moba\SupplierSync($db,$records))->status(); } catch (\PDOException) { $result=['missing_table'=>true]; }
+            $result=[];
+            foreach (array_keys(\Moba\SupplierSync::SUPPLIERS) as $key) {
+                try { $result[$key]=(new \Moba\SupplierSync($db,$records,$key))->status(); } catch (\PDOException) { $result=['missing_table'=>true];break; }
+            }
         } elseif ($action === 'history') { if (in_array(field($_GET,'kind'),['work_order','task','account_entry','invoice_upload'],true)) { throw new InvalidArgumentException('Utiliza el histórico de órdenes.'); } $result = $records->history(field($_GET,'kind'),field($_GET,'id')); }
 
         else { throw new InvalidArgumentException('Acción no válida.'); }

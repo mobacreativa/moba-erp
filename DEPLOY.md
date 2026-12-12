@@ -99,3 +99,19 @@ Puesta en marcha:
    (si `php` no es PHP 8.3 en la tarea programada, usar la ruta que indique cPanel, p. ej. `/usr/local/bin/php`).
 
 El registro `~/roly-sync.log` queda fuera de la web y solo contiene totales y errores.
+
+## Sincronización con JHK
+
+`tools/jhk_sync.php` usa la API JSON de JHK (`www.jhktshirt.com/app/es/api/<token>/…`, puerto 443): recorre las categorías (unos 230 modelos), descarga de cada modelo tallas, colores, tu precio, stock del almacén de Madrid (5) y unidades en camino, y lo guarda directamente en la base de datos del ERP (se ejecuta en el propio servidor, sin webhook). Mismas reglas que Roly: un producto por modelo con proveedor «JHK», enlace con productos existentes por referencia, solo gestiona coste, colores, tallas, imagen y activo, coste exacto por color y talla en presupuestos, y retirada solo si la ejecución fue completa. Si algún modelo falla al descargarse, se actualiza el resto y no se retira nada. Los modelos sin variantes en el almacén no se importan.
+
+Puesta en marcha:
+
+1. Si aún no está, importar `database/005_supplier_items.sql`.
+2. En el área de cliente de JHK, «Api token»: pulsar «Update token» para generar uno nuevo y copiarlo.
+3. Añadir a `config/local.php`, dentro del array: `'jhk' => ['token' => 'EL_TOKEN'],`.
+4. Probar en la Terminal de cPanel: `cd ~/moba-erp && php tools/jhk_sync.php` (la primera vez unos 8 minutos: incluye las miniaturas).
+5. Tarea de cPanel diaria (por ejemplo a las 05:41): `cd ~/moba-erp && php tools/jhk_sync.php >> ~/jhk-sync.log 2>&1`.
+
+## Miniaturas de proveedor
+
+Las fotos de los proveedores pesan cientos de KB. El ERP las muestra mediante `/?thumb=1&w=96|400&u=…` (solo con sesión iniciada y solo para los orígenes de `SupplierSync::SUPPLIERS`), que genera con GD una miniatura JPEG y la guarda en `storage/thumbs` (fuera de la web). Las sincronizaciones preparan las que falten de cada modelo. Si GD no está disponible, se redirige a la imagen original.

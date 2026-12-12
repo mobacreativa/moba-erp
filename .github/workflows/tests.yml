@@ -69,7 +69,9 @@ jobs:
           python3 tests/tasks_http.py
           python3 tests/accounting_http.py
           python3 tests/shopify_http.py
+          python3 tests/thumb_http.py
           bash tests/roly_runner.sh
+          bash tests/jhk_runner.sh
           python3 tests/web_flow.py
       - name: Browser dependencies
         if: matrix.php == '8.2'

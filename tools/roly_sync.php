@@ -153,5 +153,11 @@ foreach ($chunks as $n => $c) {
 $end = $send(['action' => 'finish']);
 step(sprintf('ERP: %d productos nuevos, %d actualizados, %d sin cambios, %d enlazados con productos existentes, %d retirados · %d colores y %d tallas nuevos o actualizados · %d variantes.',
     $total['created'], $total['updated'], $total['unchanged'], $total['linked'], (int) ($end['deactivated'] ?? 0), $total['colors'], $total['sizes'], $total['skus']));
+// Miniaturas de las fotos de los modelos (solo las que falten), para que el catálogo cargue rápido.
+if (is_file(dirname(__DIR__) . '/app/Thumbs.php')) {
+    require_once dirname(__DIR__) . '/app/Thumbs.php';
+    [$made, $thumbFail] = \Moba\Thumbs::warm(array_column($models, 'image'));
+    step("Miniaturas: $made nuevas" . ($thumbFail ? " · $thumbFail no se pudieron generar" : ''));
+}
 if (($end['status'] ?? '') !== 'done') { fail('La sincronización no llegó completa: no se ha retirado ningún producto.'); }
 step('Sincronización completada.');

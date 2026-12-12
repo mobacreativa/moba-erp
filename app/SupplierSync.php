@@ -12,13 +12,19 @@ use PDO;
  */
 final class SupplierSync
 {
-    public const SUPPLIER = 'roly';
-    private const SUPPLIER_NAME = 'Roly (Gorfactory)';
-    /** Únicos orígenes de imagen aceptados (también permitidos en la CSP de public/index.php). */
-    public const IMAGE_HOSTS = ['static.gorfactory.es'];
+    /** Proveedores sincronizados. Los prefijos de imagen también están permitidos en la CSP de public/index.php. */
+    public const SUPPLIERS = [
+        'roly' => ['name' => 'Roly (Gorfactory)', 'images' => ['https://static.gorfactory.es/']],
+        'jhk' => ['name' => 'JHK', 'images' => ['https://s3-eu-west-1.amazonaws.com/resources.jhktshirt.com/', 'https://s3-eu-west-1.amazonaws.com/jhk-public/']],
+    ];
+    private string $supplier;
     private array $summary = ['created' => 0, 'updated' => 0, 'unchanged' => 0, 'linked' => 0, 'colors' => 0, 'sizes' => 0, 'skus' => 0];
 
-    public function __construct(private PDO $db, private Records $records) {}
+    public function __construct(private PDO $db, private Records $records, string $supplier = 'roly')
+    {
+        if (!isset(self::SUPPLIERS[$supplier])) { throw new InvalidArgumentException('Proveedor no válido.'); }
+        $this->supplier = $supplier;
+    }
 
     public static function verify(string $body, string $timestamp, string $signature, string $secret, ?int $now = null): bool
     {
@@ -33,7 +39,7 @@ final class SupplierSync
         return match ($payload['action'] ?? '') {
             'start' => $this->start($run, $payload),
             'chunk' => $this->chunk($run, $payload),
-            'finish' => $this->finish($run),
+            'finish' => $this->finish($run, ($payload['retire'] ?? true) !== false),
             default => throw new InvalidArgumentException('Acción no válida.'),
         };
     }
@@ -42,14 +48,14 @@ final class SupplierSync
     {
         $parts = filter_var($p['parts'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 10000]]);
         if ($parts === false) { throw new InvalidArgumentException('Número de bloques no válido.'); }
-        $this->db->prepare('INSERT INTO supplier_sync_runs(id,supplier,parts_expected) VALUES (?,?,?)')->execute([$run, self::SUPPLIER, $parts]);
+        $this->db->prepare('INSERT INTO supplier_sync_runs(id,supplier,parts_expected) VALUES (?,?,?)')->execute([$run, $this->supplier, $parts]);
         return ['run' => $run, 'status' => 'running'];
     }
 
     private function runRow(string $run): array
     {
         $q = $this->db->prepare('SELECT * FROM supplier_sync_runs WHERE id=? AND supplier=?');
-        $q->execute([$run, self::SUPPLIER]);
+        $q->execute([$run, $this->supplier]);
         $row = $q->fetch(PDO::FETCH_ASSOC);
         if (!$row || $row['status'] !== 'running') { throw new InvalidArgumentException('La ejecución no existe o ya terminó.'); }
         return $row;
@@ -68,7 +74,7 @@ final class SupplierSync
         $products = $this->records->all('product');
         $byModel = [];$byRef = [];
         foreach ($products as $prod) {
-            if (($prod['source'] ?? '') === self::SUPPLIER && ($prod['supplier_model'] ?? '') !== '') { $byModel[self::key($prod['supplier_model'])] = $prod; }
+            if (($prod['source'] ?? '') === $this->supplier && ($prod['supplier_model'] ?? '') !== '') { $byModel[self::key($prod['supplier_model'])] = $prod; }
             elseif (($prod['reference'] ?? '') !== '') { $byRef[self::key($prod['reference'])] ??= $prod; }
         }
         foreach ($models as $m) {
@@ -86,10 +92,10 @@ final class SupplierSync
             $prices = array_values(array_filter(array_map(fn($s) => is_numeric($s['price_unit'] ?? null) ? round((float) $s['price_unit'], 4) : null, $m['skus']), fn($v) => $v !== null));
             $existing = $byModel[self::key($model)] ?? $byRef[self::key($model)] ?? (($id = self::text($m['modelid'] ?? '', 40)) !== '' ? $byRef[self::key($id)] ?? null : null);
             $managed = [
-                'source' => self::SUPPLIER, 'supplier_model' => $model, 'supplier_brand' => $brandName,
+                'source' => $this->supplier, 'supplier_model' => $model, 'supplier_brand' => $brandName,
                 'supplier_id' => $supplierId, 'color_supplier_id' => $supplierId, 'brand_id' => $brandId,
                 'cost' => $prices ? self::basePrice($prices) : null,
-                'image' => self::image($m['image'] ?? '') ?? self::image(($m['skus'][0] ?? [])['image'] ?? '') ?? '',
+                'image' => self::image($m['image'] ?? '', $this->supplier) ?? self::image(($m['skus'][0] ?? [])['image'] ?? '', $this->supplier) ?? '',
                 'color_ids' => array_values(array_unique(array_values($colorIds))), 'size_ids' => array_values(array_unique(array_values($sizeIds))),
             ];
             if ($existing) {
@@ -97,7 +103,7 @@ final class SupplierSync
                 $managed['active'] = (bool) ($existing['active'] ?? true) || (bool) ($existing['supplier_retired'] ?? false);
                 $managed['supplier_retired'] = false;
                 $doc = $managed + $existing;
-                if (($existing['source'] ?? '') !== self::SUPPLIER) { $this->summary['linked']++; }
+                if (($existing['source'] ?? '') !== $this->supplier) { $this->summary['linked']++; }
                 if (self::same($existing, $doc)) { $this->summary['unchanged']++; }
                 else { $this->records->save('product', $doc, $existing['id'], (int) $existing['version']); $this->summary['updated']++; }
             } else {
@@ -115,23 +121,24 @@ final class SupplierSync
         return ['run' => $run, 'summary' => $this->summary];
     }
 
-    private function finish(string $run): array
+    private function finish(string $run, bool $retire = true): array
     {
         $row = $this->runRow($run);
-        $complete = (int) $row['parts_received'] === (int) $row['parts_expected'];
+        // Solo se retira lo que falta si llegaron todos los bloques y el origen no avisó de errores.
+        $complete = $retire && (int) $row['parts_received'] === (int) $row['parts_expected'];
         $deactivated = 0;
         if ($complete) {
             $q = $this->db->prepare('SELECT DISTINCT model FROM supplier_items WHERE supplier=? AND seen_run=?');
-            $q->execute([self::SUPPLIER, $run]);
+            $q->execute([$this->supplier, $run]);
             $seen = array_flip(array_map(self::key(...), $q->fetchAll(PDO::FETCH_COLUMN)));
             foreach ($this->records->all('product') as $p) {
-                if (($p['source'] ?? '') === self::SUPPLIER && !isset($seen[self::key((string) ($p['supplier_model'] ?? ''))]) && ($p['active'] ?? true)) {
+                if (($p['source'] ?? '') === $this->supplier && !isset($seen[self::key((string) ($p['supplier_model'] ?? ''))]) && ($p['active'] ?? true)) {
                     $p['active'] = false;$p['supplier_retired'] = true;
                     $this->records->save('product', $p, $p['id'], (int) $p['version']);
                     $deactivated++;
                 }
             }
-            $this->db->prepare('UPDATE supplier_items SET active=0 WHERE supplier=? AND seen_run<>?')->execute([self::SUPPLIER, $run]);
+            $this->db->prepare('UPDATE supplier_items SET active=0 WHERE supplier=? AND seen_run<>?')->execute([$this->supplier, $run]);
         }
         $summary = ['deactivated' => $deactivated, 'complete' => $complete];
         $this->db->prepare('UPDATE supplier_sync_runs SET status=?,finished_at=CURRENT_TIMESTAMP,summary=? WHERE id=?')
@@ -151,13 +158,14 @@ final class SupplierSync
     /** Coste exacto de un reparto color×talla con los precios de cada variante; null si falta alguno. */
     public function variantCost(array $product, array $distribution): ?float
     {
-        if (($product['source'] ?? '') !== self::SUPPLIER || !$distribution) { return null; }
+        $supplier = (string) ($product['source'] ?? '');
+        if (!isset(self::SUPPLIERS[$supplier]) || !$distribution) { return null; }
         $q = $this->db->prepare('SELECT price_unit FROM supplier_items WHERE supplier=? AND model=? AND color_code=? AND size_name=? AND active=1 LIMIT 1');
         $total = 0.0;$units = 0;
         foreach ($distribution as $d) {
             $qty = (int) ($d['quantity'] ?? 0);
             if ($qty <= 0) { continue; }
-            $q->execute([self::SUPPLIER, $product['supplier_model'] ?? '', $d['color_code'] ?? '', $d['size_name'] ?? '']);
+            $q->execute([$supplier, $product['supplier_model'] ?? '', $d['color_code'] ?? '', $d['size_name'] ?? '']);
             $price = $q->fetchColumn();
             if ($price === false || $price === null) { return null; }
             $total += $qty * (float) $price;$units += $qty;
@@ -168,17 +176,20 @@ final class SupplierSync
     public function variants(string $model): array
     {
         $q = $this->db->prepare('SELECT sku,color_code,color_name,size_name,image_url,price_unit,price_pack,price_box,onhand,incoming_date,incoming_qty FROM supplier_items WHERE supplier=? AND model=? AND active=1 ORDER BY color_code,size_name');
-        $q->execute([self::SUPPLIER, $model]);
+        $q->execute([$this->supplier, $model]);
         return $q->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public function status(): ?array
     {
-        $row = $this->db->query("SELECT id,started_at,finished_at,parts_expected,parts_received,status,summary FROM supplier_sync_runs WHERE supplier='" . self::SUPPLIER . "' ORDER BY started_at DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+        $q = $this->db->prepare('SELECT id,started_at,finished_at,parts_expected,parts_received,status,summary FROM supplier_sync_runs WHERE supplier=? ORDER BY started_at DESC LIMIT 1');
+        $q->execute([$this->supplier]);
+        $row = $q->fetch(PDO::FETCH_ASSOC);
         if (!$row) { return null; }
         $row['summary'] = json_decode((string) $row['summary'], true) ?: null;
-        $row['products'] = (int) $this->db->query("SELECT COUNT(DISTINCT model) FROM supplier_items WHERE supplier='" . self::SUPPLIER . "' AND active=1")->fetchColumn();
-        $row['skus'] = (int) $this->db->query("SELECT COUNT(*) FROM supplier_items WHERE supplier='" . self::SUPPLIER . "' AND active=1")->fetchColumn();
+        $q = $this->db->prepare('SELECT COUNT(DISTINCT model), COUNT(*) FROM supplier_items WHERE supplier=? AND active=1');
+        $q->execute([$this->supplier]);
+        [$row['products'], $row['skus']] = array_map('intval', $q->fetch(PDO::FETCH_NUM));
         return $row;
     }
 
@@ -194,7 +205,7 @@ final class SupplierSync
             if ($sku === '') { continue; }
             $date = (string) ($s['incoming_date'] ?? '');
             $ranges = is_array($s['price_ranges'] ?? null) && $s['price_ranges'] ? json_encode(array_slice($s['price_ranges'], 0, 10)) : null;
-            $q->execute([self::SUPPLIER, $sku, $model, self::text($s['color_code'] ?? '', 20), self::text($s['color_name'] ?? '', 120), self::text($s['size_name'] ?? '', 40), self::image($s['image'] ?? ''),
+            $q->execute([$this->supplier, $sku, $model, self::text($s['color_code'] ?? '', 20), self::text($s['color_name'] ?? '', 120), self::text($s['size_name'] ?? '', 40), self::image($s['image'] ?? '', $this->supplier),
                 $num($s['price_unit'] ?? null), $num($s['price_pack'] ?? null), $num($s['price_box'] ?? null), $ranges,
                 $int($s['onhand'] ?? null), preg_match('/^\d{4}-\d{2}-\d{2}$/D', substr($date, 0, 10)) ? substr($date, 0, 10) : null, $int($s['incoming_qty'] ?? null), $run]);
             $this->summary['skus']++;
@@ -203,8 +214,8 @@ final class SupplierSync
 
     private function supplierId(): string
     {
-        foreach ($this->records->all('supplier') as $s) { if (($s['source'] ?? '') === self::SUPPLIER) { return $s['id']; } }
-        return $this->records->save('supplier', ['name' => self::SUPPLIER_NAME, 'source' => self::SUPPLIER, 'active' => true, 'notes' => 'Creado por la sincronización con la API de Roly.'])['id'];
+        foreach ($this->records->all('supplier') as $s) { if (($s['source'] ?? '') === $this->supplier) { return $s['id']; } }
+        return $this->records->save('supplier', ['name' => self::SUPPLIERS[$this->supplier]['name'], 'source' => $this->supplier, 'active' => true, 'notes' => 'Creado por la sincronización con la API del proveedor.'])['id'];
     }
 
     private function index(string $kind, callable $key): array
@@ -256,11 +267,16 @@ final class SupplierSync
         return true;
     }
 
-    /** Solo URLs https de los servidores de imágenes de Roly. */
-    public static function image(mixed $url): ?string
+    /** Solo URLs https de los servidores de imágenes del proveedor (o de cualquiera de los permitidos). */
+    public static function image(mixed $url, ?string $supplier = null): ?string
     {
-        if (!is_string($url) || strlen($url) > 500 || !preg_match('#^https://([a-z0-9.-]+)/[^\s"\'<>]*$#iD', trim($url), $m)) { return null; }
-        return in_array(strtolower($m[1]), self::IMAGE_HOSTS, true) ? trim($url) : null;
+        if (!is_string($url)) { return null; }
+        $url = trim($url);
+        if (str_starts_with($url, '//')) { $url = 'https:' . $url; }
+        if (strlen($url) > 500 || !preg_match('#^https://[a-z0-9.-]+/[^\s"\'<>]*$#iD', $url)) { return null; }
+        $prefixes = $supplier !== null ? (self::SUPPLIERS[$supplier]['images'] ?? []) : array_merge(...array_column(self::SUPPLIERS, 'images'));
+        foreach ($prefixes as $prefix) { if (str_starts_with($url, $prefix) && !str_contains(substr($url, strlen($prefix)), '..')) { return $url; } }
+        return null;
     }
 
     private static function key(string $v): string { return strtoupper((string) preg_replace('/[^a-zA-Z0-9]/', '', $v)); }

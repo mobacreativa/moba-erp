@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = value => value == null ? 'Coste pendiente' : new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR'}).format(value);
-const labels = {product:'Productos y servicios',rate:'Tarifas y costes',supplier:'Proveedores',brand:'Marcas',color:'Colores',size:'Tallas',settings:'Datos de empresa',roly:'Sincronización Roly',quotes:'Presupuestos',home:'Inicio',configuration:'Configuración general',new:'Nuevo presupuesto'};
+const labels = {product:'Productos y servicios',rate:'Tarifas y costes',supplier:'Proveedores',brand:'Marcas',color:'Colores',size:'Tallas',settings:'Datos de empresa',suppliers:'Sincronización de proveedores',quotes:'Presupuestos',home:'Inicio',configuration:'Configuración general',new:'Nuevo presupuesto'};
 const statuses = {draft:'Borrador',issued:'Emitido',accepted:'Aceptado',rejected:'Rechazado',cancelled:'Anulado'};
 let data, view='home', editing, draft, calculated, filter='';
 function notice(message='',error=false){$('notice').textContent=message;$('notice').className=error?'error':'success';}
@@ -28,24 +28,39 @@ function show(target,remember=true){
   $('go-back').hidden=target==='home';
   view=target;filter='';$('title').textContent=labels[target]||target;
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===target));
-  if(target==='configuration')configuration();else if(target==='roly')rolyStatus();else if(target==='home')home();else if(target==='quotes')quotes();else if(target==='new'){draft={date:new Date().toLocaleDateString('en-CA'),valid_days:30,lines:[]};quoteEditor();}else catalog();
+  if(target==='configuration')configuration();else if(target==='suppliers')suppliersStatus();else if(target==='home')home();else if(target==='quotes')quotes();else if(target==='new'){draft={date:new Date().toLocaleDateString('en-CA'),valid_days:30,lines:[]};quoteEditor();}else catalog();
 }
-function configuration(){ $('content').innerHTML=`<div class="grid">${data.actor?.role==='admin'?'<a class="card button" href="/?view=team&amp;section=users">Usuarios</a>':''}${['product','rate','brand','color','size','settings'].map(k=>`<button class="card" data-view="${k}">${labels[k]}</button>`).join('')}${data.actor?.role==='admin'?`<button class="card" data-view="roly">${labels.roly}</button>`:''}</div>`; }
-const imageOk=u=>typeof u==='string'&&u.startsWith('https://static.gorfactory.es/');
-const thumb=(u,cls='thumb',alt='')=>imageOk(u)?`<img class="${cls}" src="${esc(u)}" alt="${esc(alt)}" loading="lazy" referrerpolicy="no-referrer">`:'';
+function configuration(){ $('content').innerHTML=`<div class="grid">${data.actor?.role==='admin'?'<a class="card button" href="/?view=team&amp;section=users">Usuarios</a>':''}${['product','rate','brand','color','size','settings'].map(k=>`<button class="card" data-view="${k}">${labels[k]}</button>`).join('')}${data.actor?.role==='admin'?`<button class="card" data-view="suppliers">${labels.suppliers}</button>`:''}</div>`; }
+const suppliers={
+  roly:{name:'Roly',title:'Roly y Stamina',warehouse:'Murcia',script:'roly_sync.php',images:['https://static.gorfactory.es/']},
+  jhk:{name:'JHK',title:'JHK',warehouse:'Madrid',script:'jhk_sync.php',images:['https://s3-eu-west-1.amazonaws.com/resources.jhktshirt.com/','https://s3-eu-west-1.amazonaws.com/jhk-public/']},
+};
+const imageOk=u=>typeof u==='string'&&Object.values(suppliers).some(x=>x.images.some(pre=>u.startsWith(pre)&&!u.slice(pre.length).includes('..')));
+// Miniaturas generadas por el servidor (las fotos originales pesan cientos de KB).
+const thumb=(u,cls='thumb',alt='')=>imageOk(u)?`<img class="${cls}" src="/?thumb=1&amp;w=${cls==='model-image'?400:96}&amp;u=${encodeURIComponent(u)}" alt="${esc(alt)}" loading="lazy" decoding="async">`:'';
 const fmtDay=v=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(v||'');return m?`${m[3]}/${m[2]}/${m[1]}`:''};
-async function rolyStatus(){
+const qtyFmt=n=>Number(n).toLocaleString('es-ES');
+const sizeOrder=['XXS','XS','S','M','L','XL','XXL','2XL','3XL','XXXL','4XL','5XL','6XL'];
+const sizeRank=n=>{const u=String(n||'').toUpperCase().trim();const i=sizeOrder.indexOf(u);if(i>=0)return 100+i;const m=/^(\d+)/.exec(u);return m?Number(m[1]):500;};
+const bySize=(a,b)=>sizeRank(a)-sizeRank(b)||String(a).localeCompare(String(b));
+async function suppliersStatus(){
   $('content').innerHTML='<p class="muted">Cargando…</p>';
-  let st;try{st=await api('supplier_status');}catch(e){$('content').innerHTML=`<p class="error">${esc(e.message)}</p>`;return;}
+  let all;try{all=await api('supplier_status');}catch(e){$('content').innerHTML=`<p class="error">${esc(e.message)}</p>`;return;}
+  if(all?.missing_table){$('content').innerHTML='<div class="card"><p>Falta importar <code>database/005_supplier_items.sql</code> en phpMyAdmin para activar la sincronización con proveedores.</p></div>';return;}
   const states={running:'En curso',done:'Completada',incomplete:'Incompleta (no se retiró ningún producto)'};
-  const s=st?.summary||{};
-  $('content').innerHTML=st?.missing_table?`<div class="card"><p>Falta importar <code>database/005_supplier_items.sql</code> en phpMyAdmin para activar la sincronización con Roly.</p></div>`
-   :`<div class="card"><h2>Catálogo, costes y stock de Roly y Stamina</h2>${st?`<p><strong>Última sincronización:</strong> ${esc(fmtDay(st.started_at))} ${esc((st.started_at||'').slice(11,16))} · ${esc(states[st.status]||st.status)}</p><p><strong>En el ERP:</strong> ${st.products} modelos · ${st.skus} variantes con precio y stock (almacén de Murcia).</p>${st.summary?`<p class="muted">Retirados en la última sincronización: ${s.deactivated||0}.</p>`:''}`:'<p>Todavía no se ha recibido ninguna sincronización.</p>'}<p class="muted">Se ejecuta cada día de madrugada con una tarea programada de cPanel. Para lanzarla ahora, en la Terminal de cPanel: <code>cd ~/moba-erp &amp;&amp; php tools/roly_sync.php</code>. Los productos se enlazan por modelo; la sincronización solo actualiza coste, colores, tallas y si está activo. Si desactivas un producto a mano, no se vuelve a activar.</p></div>`;
+  $('content').innerHTML=Object.entries(suppliers).map(([key,sp])=>{const st=all?.[key];const s=st?.summary||{};
+    return `<div class="card"><h2>Catálogo, costes y stock de ${esc(sp.title)}</h2>${st?`<p><strong>Última sincronización:</strong> ${esc(fmtDay(st.started_at))} ${esc((st.started_at||'').slice(11,16))} · ${esc(states[st.status]||st.status)}</p><p><strong>En el ERP:</strong> ${st.products} modelos · ${st.skus} variantes con precio y stock (almacén de ${esc(sp.warehouse)}).</p>${st.summary?`<p class="muted">Retirados en la última sincronización: ${s.deactivated||0}.</p>`:''}`:'<p>Todavía no se ha recibido ninguna sincronización.</p>'}<p class="muted">Se ejecuta cada día con una tarea programada de cPanel. Para lanzarla ahora, en la Terminal de cPanel: <code>cd ~/moba-erp &amp;&amp; php tools/${esc(sp.script)}</code>.</p></div>`;}).join('')
+   +'<p class="muted">Los productos se enlazan por modelo; la sincronización solo actualiza coste, colores, tallas, imagen y si está activo. Si desactivas un producto a mano, no se vuelve a activar.</p>';
 }
-async function variantsTable(model){
-  let rows=[];try{rows=await api('supplier_variants&model='+encodeURIComponent(model));}catch{return '<p class="muted">No se pudieron cargar las variantes.</p>';}
+function incoming(v){
+  if(v.incoming_date)return esc(fmtDay(v.incoming_date))+(v.incoming_qty?' · '+qtyFmt(v.incoming_qty)+' uds.':'');
+  return v.incoming_qty?qtyFmt(v.incoming_qty)+' uds. en camino':'—';
+}
+async function variantsTable(supplier,model){
+  let rows=[];try{rows=await api('supplier_variants&supplier='+encodeURIComponent(supplier)+'&model='+encodeURIComponent(model));}catch{return '<p class="muted">No se pudieron cargar las variantes.</p>';}
   if(!rows.length)return '<p class="muted">Sin variantes sincronizadas todavía.</p>';
-  return `<div class="scroll variants"><table><thead><tr><th>Imagen</th><th>Color</th><th>Talla</th><th>Coste ud.</th><th>Stock Murcia</th><th>Próxima entrada</th></tr></thead><tbody>${rows.map(v=>`<tr><td>${thumb(v.image_url,'thumb',v.color_name)}</td><td>${esc(v.color_code+' · '+v.color_name)}</td><td>${esc(v.size_name)}</td><td class="money">${v.price_unit==null?'—':money(Number(v.price_unit))}</td><td>${v.onhand==null?'—':Number(v.onhand).toLocaleString('es-ES')}</td><td>${v.incoming_date?esc(fmtDay(v.incoming_date))+(v.incoming_qty?' · '+Number(v.incoming_qty).toLocaleString('es-ES')+' uds.':''):'—'}</td></tr>`).join('')}</tbody></table></div>`;
+  rows.sort((a,b)=>String(a.color_name).localeCompare(String(b.color_name),'es')||bySize(a.size_name,b.size_name));
+  return `<div class="scroll variants"><table><thead><tr><th>Imagen</th><th>Color</th><th>Talla</th><th>Coste ud.</th><th>Stock ${esc(suppliers[supplier].warehouse)}</th><th>Próxima entrada</th></tr></thead><tbody>${rows.map(v=>`<tr><td>${thumb(v.image_url,'thumb',v.color_name)}</td><td>${esc(v.color_code+' · '+v.color_name)}</td><td>${esc(v.size_name)}</td><td class="money">${v.price_unit==null?'—':money(Number(v.price_unit))}</td><td>${v.onhand==null?'—':qtyFmt(Math.max(0,v.onhand))}</td><td>${incoming(v)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function home(){
   const pending=data.quote.filter(q=>['draft','issued'].includes(q.status));
@@ -54,8 +69,8 @@ function home(){
 function quoteTable(rows){return `<div class="scroll"><table><thead><tr><th>Número</th><th>Cliente</th><th>Fecha</th><th>Estado</th><th>Total</th><th></th></tr></thead><tbody>${rows.map(q=>`<tr><td>${esc(q.name)}</td><td>${esc(q.customer.name)}</td><td>${esc(q.date)}</td><td>${statuses[q.status]}</td><td class="money">${money(q.total)}</td><td>${button('Abrir','openquote',q.id)}</td></tr>`).join('')||'<tr><td colspan="6">Todavía no hay presupuestos.</td></tr>'}</tbody></table></div>`}
 function quotes(){ $('content').innerHTML=`<div class="toolbar">${button('+ Nuevo presupuesto','new')}<input id="filter" placeholder="Buscar número o cliente" value="${esc(filter)}"></div><div class="card">${quoteTable(data.quote.filter(q=>(q.name+' '+q.customer.name).toLowerCase().includes(filter.toLowerCase())))}</div>`; }
 function catalog(){
-  const rows=data[view].filter(x=>(x.name+' '+(x.reference||'')+' '+(x.code||'')+' '+name('supplier',x.supplier_id)).toLowerCase().includes(filter.toLowerCase()));
-  $('content').innerHTML=`${view==='supplier'?'<p><a href="/?view=accounting">← Volver a Contabilidad</a></p>':''}<div class="toolbar">${button('+ Añadir','add')}${view==='product'?button('Importar CSV','import'):''}<input id="filter" placeholder="Buscar nombre, referencia o proveedor" value="${esc(filter)}"></div><div class="card scroll"><table><thead><tr><th>Nombre</th><th>Información</th><th>Estado</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td>${view==='product'?thumb(r.image):''}<strong>${esc(r.name)}</strong><small>${esc(r.reference||r.code||'')}</small></td><td>${recordInfo(r)}</td><td>${r.active?'Activo':'Inactivo'}</td><td>${button('Editar','edit',r.id)} ${button('Histórico','history',r.id)} ${view==='product'?button('Duplicar','duplicate',r.id):''}</td></tr>`).join('')||'<tr><td colspan="4">No hay registros.</td></tr>'}</tbody></table></div>`;
+  const rows=data[view].filter(x=>(x.name+' '+(x.reference||'')+' '+(x.code||'')+' '+(x.category||'')+' '+name('supplier',x.supplier_id)+' '+(x.brand_id?name('brand',x.brand_id):'')).toLowerCase().includes(filter.toLowerCase()));
+  $('content').innerHTML=`${view==='supplier'?'<p><a href="/?view=accounting">← Volver a Contabilidad</a></p>':''}<div class="toolbar">${button('+ Añadir','add')}${view==='product'?button('Importar CSV','import'):''}<input id="filter" placeholder="Buscar nombre, referencia, categoría, marca o proveedor" value="${esc(filter)}"></div><div class="card scroll"><table><thead><tr><th>Nombre</th><th>Información</th><th>Estado</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td>${view==='product'?thumb(r.image):''}<strong>${esc(r.name)}</strong><small>${esc(r.reference||r.code||'')}</small></td><td>${recordInfo(r)}</td><td>${r.active?'Activo':'Inactivo'}</td><td>${button('Editar','edit',r.id)} ${button('Histórico','history',r.id)} ${view==='product'?button('Duplicar','duplicate',r.id):''}</td></tr>`).join('')||'<tr><td colspan="4">No hay registros.</td></tr>'}</tbody></table></div>`;
 }
 function recordInfo(r){
   if(view==='product')return `${esc(r.category)} · ${esc(name('supplier',r.supplier_id))}<small>Coste: ${money(r.cost)} · PVP: ${r.pvp==null?'Automático':money(r.pvp)}</small>`;
@@ -79,7 +94,7 @@ function edit(kind,id='',duplicate=false){
   $('fields').innerHTML=`<h2>${r.id?'Editar':'Añadir'} · ${labels[kind]}</h2><div class="fields">${fields}</div><p id="formerror" role="alert" class="error" hidden></p>`;
   if(kind==='product')refreshColors(r.color_ids||[]);
   $('editor').showModal();
-  if(kind==='product'&&r.source==='roly'&&r.supplier_model){const box=document.createElement('fieldset');box.className='full';box.innerHTML=`<legend>Variantes de Roly · ${esc(r.supplier_model)} (sincronizado, solo lectura)</legend>${thumb(r.image,'model-image',r.name)}<p class="muted">El coste del producto es el precio más habitual entre sus variantes. En los presupuestos se usa el precio exacto de cada color y talla.</p><div id="variants"><p class="muted">Cargando…</p></div>`;$('fields').querySelector('.fields').append(box);variantsTable(r.supplier_model).then(h=>{const el=$('variants');if(el)el.innerHTML=h;});}
+  if(kind==='product'&&suppliers[r.source]&&r.supplier_model){const box=document.createElement('fieldset');box.className='full';box.innerHTML=`<legend>Variantes de ${esc(suppliers[r.source].name)} · ${esc(r.supplier_model)} (sincronizado, solo lectura)</legend>${thumb(r.image,'model-image',r.name)}<p class="muted">El coste del producto es el precio más habitual entre sus variantes. En los presupuestos se usa el precio exacto de cada color y talla.</p><div id="variants"><p class="muted">Cargando…</p></div>`;$('fields').querySelector('.fields').append(box);variantsTable(r.source,r.supplier_model).then(h=>{const el=$('variants');if(el)el.innerHTML=h;});}
 }
 function refreshColors(selected){const supplier=$('editform').elements.color_supplier_id.value;$('colorchoices').innerHTML=chips('color_ids',data.color.filter(x=>x.active&&x.supplier_id===supplier),selected);}
 async function saveRecord(event){
@@ -117,18 +132,18 @@ $('editform').addEventListener('input',event=>{if(event.target.id==='product-sea
 function productConfiguration(){
   const p=find('product',$('editform').elements.product_id.value);if(!p){$('configuration').innerHTML='';return;}
   let html=`<p class="muted">${esc(p.notes||'')}</p><div class="fields">${input('quantity','Cantidad',p.min_qty||1,'number','min="1" step="1" required')}${p.calculation==='area'?input('width_cm','Ancho cm','', 'number','min="0.01" step="0.01" required')+input('height_cm','Alto cm','','number','min="0.01" step="0.01" required'):''}${input('unit_cost','Coste unitario manual (vacío = catálogo)','','number','min="0" step="0.0001"')}${input('handling','Manipulación €/ud',0,'number','min="0" step="0.01"')}${input('setup','Preparación total €',0,'number','min="0" step="0.01"')}${input('design','Diseño total €',0,'number','min="0" step="0.01"')}${input('supplements_total','Suplementos tallas / colores total €',0,'number','min="0" step="0.01"')}${select('mode','Tipo de cálculo',[['margin','Margen sobre venta'],['markup','Recargo sobre coste']],p.mode||'margin',false)}${input('margin','Porcentaje (vacío = reglas del catálogo)','','number','min="0" step="0.01"')}${input('price','PVP manual sin IVA (vacío = automático)','','number','min="0" step="0.01"')}${input('discount','Descuento %',0,'number','min="0" max="100" step="0.01"')}${input('vat','IVA %',p.vat??21,'number','min="0" max="100" step="0.01"')}${area('description','Descripción comercial opcional (sin costes ni medidas DTF)')}</div>`;
-  const colors=data.color.filter(c=>c.active&&(p.color_ids||[]).includes(c.id));const sizes=data.size.filter(s=>s.active&&(p.size_ids||[]).includes(s.id));
+  const colors=data.color.filter(c=>c.active&&(p.color_ids||[]).includes(c.id));const sizes=data.size.filter(s=>s.active&&(p.size_ids||[]).includes(s.id)).sort((a,b)=>bySize(a.name,b.name));
   if(colors.length&&sizes.length)html+=`<fieldset><legend>Reparto por color y talla (sustituye la cantidad general)</legend><div class="scroll"><table class="distribution"><thead><tr><th>Color</th>${sizes.map(s=>`<th>${esc(s.name)}</th>`).join('')}</tr></thead><tbody>${colors.map(c=>`<tr><td>${esc(c.code+' · '+c.name)}</td>${sizes.map(s=>`<td><input aria-label="${esc(c.name+' '+s.name)}" class="qty" data-color="${c.id}" data-size="${s.id}" type="number" min="0" step="1" value="0"></td>`).join('')}</tr>`).join('')}</tbody></table></div></fieldset>`;
   const groups=new Map();data.rate.filter(r=>r.active&&(p.techniques||[]).includes(r.technique)).forEach(r=>groups.set([r.technique,r.zone,r.size].join('|'),r));
   html+=`<fieldset><legend>Personalización · selecciona zonas y tamaños</legend>${[...groups.values()].map((r,i)=>`<div class="card"><label><input class="personalization" type="checkbox" data-rate="${r.id}"> ${esc(r.technique+' · '+r.zone+' · '+r.size)} (${r.basis==='sale'?'tarifa de venta':'coste'})</label>${r.unit==='cm2'?input('pw_'+r.id,'Ancho impresión cm','','number','min="0.01" step="0.01"')+input('ph_'+r.id,'Alto impresión cm','','number','min="0.01" step="0.01"'):r.unit==='minute'?input('minutes_'+r.id,'Minutos por unidad','','number','min="0.01" step="0.01"'):''}</div>`).join('')||'<p class="muted">No hay tarifas de técnicas compatibles. Puedes crearlas en Tarifas y costes.</p>'}</fieldset><div class="toolbar">${button('Calcular precio','calculate')}</div><div id="calculation" aria-live="polite"></div>`;
   $('configuration').innerHTML=thumb(p.image,'model-image',p.name)+html;
-  if(p.source==='roly'&&p.supplier_model)annotateStock(p);
+  if(suppliers[p.source]&&p.supplier_model)annotateStock(p);
 }
 async function annotateStock(p){
-  let rows=[];try{rows=await api('supplier_variants&model='+encodeURIComponent(p.supplier_model));}catch{return;}
+  let rows=[];try{rows=await api('supplier_variants&supplier='+encodeURIComponent(p.source)+'&model='+encodeURIComponent(p.supplier_model));}catch{return;}
   const byKey=new Map(rows.map(v=>[v.color_code+'|'+v.size_name,v]));
-  document.querySelectorAll('#configuration input.qty').forEach(el=>{const c=find('color',el.dataset.color),s=find('size',el.dataset.size);const v=c&&s&&byKey.get(c.code+'|'+s.name);if(!v)return;const small=document.createElement('small');small.className='stock'+(v.onhand!=null&&v.onhand<=0?' none':'');small.textContent=v.onhand==null?'':'Stock '+Number(v.onhand).toLocaleString('es-ES');el.after(small);});
-  const legend=document.querySelector('#configuration .distribution')?.closest('fieldset')?.querySelector('legend');if(legend)legend.textContent='Reparto por color y talla · coste exacto de Roly por variante y stock de Murcia';
+  document.querySelectorAll('#configuration input.qty').forEach(el=>{const c=find('color',el.dataset.color),s=find('size',el.dataset.size);const v=c&&s&&byKey.get(c.code+'|'+s.name);if(!v)return;const small=document.createElement('small');small.className='stock'+(v.onhand!=null&&v.onhand<=0?' none':'');small.textContent=v.onhand==null?'':'Stock '+qtyFmt(Math.max(0,v.onhand));el.after(small);});
+  const legend=document.querySelector('#configuration .distribution')?.closest('fieldset')?.querySelector('legend');if(legend)legend.textContent=`Reparto por color y talla · coste exacto de ${suppliers[p.source].name} por variante y stock de ${suppliers[p.source].warehouse}`;
 }
 function configurationInput(){
   const f=new FormData($('editform'));const x=Object.fromEntries(f);if(x.margin==='')delete x.margin;
