@@ -14,6 +14,8 @@ final class SupplierSync
 {
     public const SUPPLIER = 'roly';
     private const SUPPLIER_NAME = 'Roly (Gorfactory)';
+    /** Únicos orígenes de imagen aceptados (también permitidos en la CSP de public/index.php). */
+    public const IMAGE_HOSTS = ['static.gorfactory.es'];
     private array $summary = ['created' => 0, 'updated' => 0, 'unchanged' => 0, 'linked' => 0, 'colors' => 0, 'sizes' => 0, 'skus' => 0];
 
     public function __construct(private PDO $db, private Records $records) {}
@@ -87,6 +89,7 @@ final class SupplierSync
                 'source' => self::SUPPLIER, 'supplier_model' => $model, 'supplier_brand' => $brandName,
                 'supplier_id' => $supplierId, 'color_supplier_id' => $supplierId, 'brand_id' => $brandId,
                 'cost' => $prices ? self::basePrice($prices) : null,
+                'image' => self::image($m['image'] ?? '') ?? self::image(($m['skus'][0] ?? [])['image'] ?? '') ?? '',
                 'color_ids' => array_values(array_unique(array_values($colorIds))), 'size_ids' => array_values(array_unique(array_values($sizeIds))),
             ];
             if ($existing) {
@@ -164,7 +167,7 @@ final class SupplierSync
 
     public function variants(string $model): array
     {
-        $q = $this->db->prepare('SELECT sku,color_code,color_name,size_name,price_unit,price_pack,price_box,onhand,incoming_date,incoming_qty FROM supplier_items WHERE supplier=? AND model=? AND active=1 ORDER BY color_code,size_name');
+        $q = $this->db->prepare('SELECT sku,color_code,color_name,size_name,image_url,price_unit,price_pack,price_box,onhand,incoming_date,incoming_qty FROM supplier_items WHERE supplier=? AND model=? AND active=1 ORDER BY color_code,size_name');
         $q->execute([self::SUPPLIER, $model]);
         return $q->fetchAll(PDO::FETCH_ASSOC);
     }
@@ -181,9 +184,9 @@ final class SupplierSync
 
     private function upsertSkus(string $run, string $model, array $skus): void
     {
-        $q = $this->db->prepare('INSERT INTO supplier_items(supplier,sku,model,color_code,color_name,size_name,price_unit,price_pack,price_box,price_ranges,onhand,incoming_date,incoming_qty,active,seen_run)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)
-            ON DUPLICATE KEY UPDATE model=VALUES(model),color_code=VALUES(color_code),color_name=VALUES(color_name),size_name=VALUES(size_name),price_unit=VALUES(price_unit),price_pack=VALUES(price_pack),price_box=VALUES(price_box),price_ranges=VALUES(price_ranges),onhand=VALUES(onhand),incoming_date=VALUES(incoming_date),incoming_qty=VALUES(incoming_qty),active=1,seen_run=VALUES(seen_run)');
+        $q = $this->db->prepare('INSERT INTO supplier_items(supplier,sku,model,color_code,color_name,size_name,image_url,price_unit,price_pack,price_box,price_ranges,onhand,incoming_date,incoming_qty,active,seen_run)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)
+            ON DUPLICATE KEY UPDATE model=VALUES(model),color_code=VALUES(color_code),color_name=VALUES(color_name),size_name=VALUES(size_name),image_url=VALUES(image_url),price_unit=VALUES(price_unit),price_pack=VALUES(price_pack),price_box=VALUES(price_box),price_ranges=VALUES(price_ranges),onhand=VALUES(onhand),incoming_date=VALUES(incoming_date),incoming_qty=VALUES(incoming_qty),active=1,seen_run=VALUES(seen_run)');
         $num = fn($v) => is_numeric($v) ? round((float) $v, 4) : null;
         $int = fn($v) => is_numeric($v) ? (int) $v : null;
         foreach (array_slice($skus, 0, 2000) as $s) {
@@ -191,7 +194,7 @@ final class SupplierSync
             if ($sku === '') { continue; }
             $date = (string) ($s['incoming_date'] ?? '');
             $ranges = is_array($s['price_ranges'] ?? null) && $s['price_ranges'] ? json_encode(array_slice($s['price_ranges'], 0, 10)) : null;
-            $q->execute([self::SUPPLIER, $sku, $model, self::text($s['color_code'] ?? '', 20), self::text($s['color_name'] ?? '', 120), self::text($s['size_name'] ?? '', 40),
+            $q->execute([self::SUPPLIER, $sku, $model, self::text($s['color_code'] ?? '', 20), self::text($s['color_name'] ?? '', 120), self::text($s['size_name'] ?? '', 40), self::image($s['image'] ?? ''),
                 $num($s['price_unit'] ?? null), $num($s['price_pack'] ?? null), $num($s['price_box'] ?? null), $ranges,
                 $int($s['onhand'] ?? null), preg_match('/^\d{4}-\d{2}-\d{2}$/D', substr($date, 0, 10)) ? substr($date, 0, 10) : null, $int($s['incoming_qty'] ?? null), $run]);
             $this->summary['skus']++;
@@ -243,7 +246,7 @@ final class SupplierSync
 
     private static function same(array $a, array $b): bool
     {
-        foreach (['source', 'supplier_model', 'supplier_brand', 'supplier_id', 'color_supplier_id', 'brand_id', 'cost', 'active', 'supplier_retired'] as $k) {
+        foreach (['source', 'supplier_model', 'supplier_brand', 'supplier_id', 'color_supplier_id', 'brand_id', 'cost', 'image', 'active', 'supplier_retired'] as $k) {
             if (($a[$k] ?? null) != ($b[$k] ?? null)) { return false; }
         }
         foreach (['color_ids', 'size_ids'] as $k) {
@@ -251,6 +254,13 @@ final class SupplierSync
             if ($x !== $y) { return false; }
         }
         return true;
+    }
+
+    /** Solo URLs https de los servidores de imágenes de Roly. */
+    public static function image(mixed $url): ?string
+    {
+        if (!is_string($url) || strlen($url) > 500 || !preg_match('#^https://([a-z0-9.-]+)/[^\s"\'<>]*$#iD', trim($url), $m)) { return null; }
+        return in_array(strtolower($m[1]), self::IMAGE_HOSTS, true) ? trim($url) : null;
     }
 
     private static function key(string $v): string { return strtoupper((string) preg_replace('/[^a-zA-Z0-9]/', '', $v)); }

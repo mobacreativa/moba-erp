@@ -1,23 +1,34 @@
 <?php
 declare(strict_types=1);
 /*
- * Sincronización Roly → ERP. Se ejecuta en GitHub Actions (el hosting no puede salir al puerto 2096).
- * Variables: ROLY_USERNAME, ROLY_PASSWORD, ROLY_SYNC_SECRET (obligatorias);
- *            ERP_URL, ROLY_BASE_URL, ROLY_BRAND, ROLY_WAREHOUSE, ROLY_LANG (opcionales).
- * El repositorio es público: este script NUNCA imprime precios, artículos ni respuestas; solo totales.
+ * Sincronización Roly → ERP. Se ejecuta en el servidor con una tarea programada de cPanel:
+ *   cd ~/moba-erp && php tools/roly_sync.php
+ * Lee la configuración de config/local.php ('roly' => ['username', 'password', 'sync_secret', …]).
+ * Las variables de entorno ROLY_USERNAME, ROLY_PASSWORD, ROLY_SYNC_SECRET, ERP_URL, ROLY_BASE_URL,
+ * ROLY_BRAND, ROLY_WAREHOUSE, ROLY_LANG y ROLY_CONFIG (otra ruta de configuración) tienen prioridad.
+ * Nunca imprime precios, artículos, respuestas ni credenciales: solo totales.
  */
 if (PHP_SAPI !== 'cli') { exit(1); }
 
-$env = fn(string $k, string $d = '') => (string) (getenv($k) !== false && getenv($k) !== '' ? getenv($k) : $d);
+$file = getenv('ROLY_CONFIG') ?: dirname(__DIR__) . '/config/local.php';
+$local = is_file($file) ? (require $file) : [];
+$roly = is_array($local['roly'] ?? null) ? $local['roly'] : [];
+$env = fn(string $k, string $conf, string $d = '') => (string) (getenv($k) !== false && getenv($k) !== '' ? getenv($k) : ($roly[$conf] ?? $d));
 $cfg = [
-    'user' => $env('ROLY_USERNAME'), 'pass' => $env('ROLY_PASSWORD'), 'secret' => $env('ROLY_SYNC_SECRET'),
-    'erp' => rtrim($env('ERP_URL', 'https://erp.mobacreativa.com'), '/'),
-    'roly' => rtrim($env('ROLY_BASE_URL', 'https://clientsws.gorfactory.es:2096'), '/'),
-    'brand' => $env('ROLY_BRAND', 'roly_stamina'), 'warehouse' => $env('ROLY_WAREHOUSE', '2010'), 'lang' => $env('ROLY_LANG', 'es-ES'),
+    'user' => $env('ROLY_USERNAME', 'username'), 'pass' => $env('ROLY_PASSWORD', 'password'), 'secret' => $env('ROLY_SYNC_SECRET', 'sync_secret'),
+    'erp' => rtrim($env('ERP_URL', 'erp_url', 'https://erp.mobacreativa.com'), '/'),
+    'roly' => rtrim($env('ROLY_BASE_URL', 'base_url', 'https://clientsws.gorfactory.es:2096'), '/'),
+    'brand' => $env('ROLY_BRAND', 'brand', 'roly_stamina'), 'warehouse' => $env('ROLY_WAREHOUSE', 'warehouse', '2010'), 'lang' => $env('ROLY_LANG', 'lang', 'es-ES'),
 ];
-foreach (['user' => 'ROLY_USERNAME', 'pass' => 'ROLY_PASSWORD', 'secret' => 'ROLY_SYNC_SECRET'] as $k => $name) {
-    if ($cfg[$k] === '') { fail("Falta la variable $name."); }
+foreach (['user' => "'username'", 'pass' => "'password'", 'secret' => "'sync_secret'"] as $k => $name) {
+    if ($cfg[$k] === '') { fail("Falta $name en el bloque 'roly' de config/local.php."); }
 }
+// Nunca dos sincronizaciones a la vez (p. ej. una manual mientras corre la programada).
+$lockDir = dirname(__DIR__) . '/storage';
+if (!is_dir($lockDir)) { @mkdir($lockDir, 0700, true); }
+$lock = fopen($lockDir . '/roly-sync.lock', 'c');
+if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) { fail('Ya hay una sincronización en curso.'); }
+step('Inicio: ' . date('Y-m-d H:i:s'));
 
 function fail(string $message): never { fwrite(STDERR, "ERROR: $message\n"); exit(1); }
 function step(string $message): void { echo $message, "\n"; }
@@ -100,10 +111,10 @@ foreach ($catalog as $i) {
     if ($hex === '' || $hex === null) { $hex = explode('/', (string) ($i['colordata']['comphexcode'] ?? ''))[0]; }
     $models[$model] ??= ['model' => $model, 'modelid' => (string) ($i['modelid'] ?? ''), 'name' => (string) ($i['modelname'] ?? $model),
         'brand' => ucfirst(strtolower((string) ($i['originalbrand'] ?? $i['brand'] ?? ''))), 'family' => (string) ($i['family'] ?? ''),
-        'description' => mb_substr((string) ($i['description'] ?? ''), 0, 2000), 'skus' => []];
+        'description' => mb_substr((string) ($i['description'] ?? ''), 0, 2000), 'image' => (string) ($i['modelimage'] ?? ''), 'skus' => []];
     $p = $priceBy[$sku] ?? null;$st = $stockBy[$sku] ?? null;
     $models[$model]['skus'][] = ['sku' => $sku, 'color_code' => (string) ($i['colorcode'] ?? ''), 'color_name' => (string) ($i['colorname'] ?? ''), 'color_hex' => (string) $hex,
-        'size_name' => (string) ($i['sizename'] ?? ''), 'price_unit' => $p['unit'] ?? null, 'price_pack' => $p['pack'] ?? null, 'price_box' => $p['box'] ?? null,
+        'size_name' => (string) ($i['sizename'] ?? ''), 'image' => (string) ($i['productimage'] ?? ''), 'price_unit' => $p['unit'] ?? null, 'price_pack' => $p['pack'] ?? null, 'price_box' => $p['box'] ?? null,
         'price_ranges' => $p['ranges'] ?? [], 'onhand' => isset($st['onhand']) ? (int) $st['onhand'] : null,
         'incoming_date' => (string) ($st['incoming'] ?? ''), 'incoming_qty' => isset($st['canteco']) ? (int) $st['canteco'] : null];
 }

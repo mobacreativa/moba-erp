@@ -18,7 +18,8 @@ check(Moba\SupplierSync::basePrice([2.5,2.5,3.1,2.1])===2.5 && Moba\SupplierSync
 // Producto creado a mano con la referencia del modelo: se enlaza, no se duplica, y conserva nombre y margen.
 $manual=$r->save('product',['name'=>'Camiseta manual','reference'=>$m1,'cost'=>1,'margin'=>50,'techniques'=>['DTF'],'notes'=>'Mis notas']);
 $sku=fn($model,$color,$cname,$hex,$size,$price,$stock)=>['sku'=>$model.$size.$color,'color_code'=>$color,'color_name'=>$cname,'color_hex'=>$hex,'size_name'=>$size,'price_unit'=>$price,'price_pack'=>null,'price_box'=>null,'price_ranges'=>[],'onhand'=>$stock,'incoming_date'=>'2027-01-15','incoming_qty'=>500];
-$model1=['model'=>$m1,'modelid'=>substr($m1,2),'name'=>'Beagle','brand'=>'Roly','family'=>'Camisetas','description'=>'Camiseta algodón','skus'=>[
+check(Moba\SupplierSync::image('https://static.gorfactory.es/a/b.jpg')==='https://static.gorfactory.es/a/b.jpg' && Moba\SupplierSync::image('http://static.gorfactory.es/a.jpg')===null && Moba\SupplierSync::image('https://evil.com/a.jpg')===null && Moba\SupplierSync::image('https://static.gorfactory.es/a.jpg" onerror="x')===null,'Image URL filter');
+$model1=['model'=>$m1,'modelid'=>substr($m1,2),'name'=>'Beagle','brand'=>'Roly','family'=>'Camisetas','description'=>'Camiseta algodón','image'=>'https://static.gorfactory.es/m/'.$m1.'.jpg','skus'=>[
   $sku($m1,'01','Blanco','#FFFFFF','S',2.0,100),$sku($m1,'01','Blanco','#FFFFFF','XL',2.0,0),$sku($m1,'60','Rojo','#cc0000','S',2.5,40),$sku($m1,'60','Rojo','#cc0000','XL',3.0,12)]];
 $model2=['model'=>$m2,'modelid'=>substr($m2,2),'name'=>'Taza','brand'=>'Stamina','family'=>'Tazas','skus'=>[$sku($m2,'01','Blanco','','U',1.2,900)]];
 $model3=['model'=>$m3,'modelid'=>substr($m3,2),'name'=>'Retirable','brand'=>'Roly','family'=>'Gorras','skus'=>[$sku($m3,'02','Negro','#000000','U',4.0,5)]];
@@ -28,6 +29,7 @@ $full=function(array $chunks)use($sync,$run){$id=$run();$sync->handle(['action'=
 check($end['status']==='done' && $s[0]['created']===1 && $s[0]['updated']===1 && $s[0]['linked']===1 && $s[1]['created']===1,'First sync: create and link');
 $byModel=fn($m)=>current(array_filter($r->all('product'),fn($p)=>($p['supplier_model']??'')===$m));
 $p1=$byModel($m1);check($p1['id']===$manual['id'] && $p1['name']==='Camiseta manual' && $p1['margin']==50 && $p1['techniques']===['DTF'] && $p1['notes']==='Mis notas','Linked product keeps user fields');
+check($p1['image']==='https://static.gorfactory.es/m/'.$m1.'.jpg','Model image stored');
 check($p1['cost']==2.0 && count($p1['color_ids'])===2 && count($p1['size_ids'])===2 && $p1['source']==='roly','Synced cost/colors/sizes');
 $p2=$byModel($m2);check($p2['name']==='Taza' && $p2['reference']===$m2 && $p2['category']==='Tazas' && $r->get('brand',$p2['brand_id'])['name']==='Stamina','New product created');
 $white=current(array_filter($r->all('color'),fn($c)=>$c['code']==='01' && $c['supplier_id']===$p1['supplier_id']));check($white['hex']==='#ffffff','Color library with hex');

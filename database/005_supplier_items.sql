@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS supplier_items (
  color_code VARCHAR(20) NOT NULL DEFAULT '',
  color_name VARCHAR(120) NOT NULL DEFAULT '',
  size_name VARCHAR(40) NOT NULL DEFAULT '',
+ image_url VARCHAR(500) NULL,
  price_unit DECIMAL(12,4) NULL,
  price_pack DECIMAL(12,4) NULL,
  price_box DECIMAL(12,4) NULL,
@@ -20,6 +21,8 @@ CREATE TABLE IF NOT EXISTS supplier_items (
  PRIMARY KEY (supplier, sku),
  KEY supplier_model (supplier, model)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- Para instalaciones que importaron una versión anterior de este archivo.
+ALTER TABLE supplier_items ADD COLUMN IF NOT EXISTS image_url VARCHAR(500) NULL AFTER size_name;
 CREATE TABLE IF NOT EXISTS supplier_sync_runs (
  id CHAR(32) NOT NULL PRIMARY KEY,
  supplier VARCHAR(20) NOT NULL,

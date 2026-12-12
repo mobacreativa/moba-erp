@@ -11,7 +11,8 @@ if ($path === '/api/v1.0/login' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 if (($_SERVER['HTTP_AUTHORIZATION'] ?? '') !== 'Bearer tok-ci') { $out(401, ['message' => 'Unauthorized']); }
 $item = fn($model, $id, $name, $color, $cname, $hex, $size, $brand, $family) => ['itemcode' => $model . $size . $color, 'itemname' => "$name $cname $size", 'modelcode' => $model, 'modelid' => $id, 'modelname' => $name,
     'colorcode' => $color, 'colorname' => $cname, 'sizecode' => $size, 'sizename' => $size, 'family' => $family, 'brand' => 'roly_stamina', 'originalbrand' => $brand,
-    'description' => "Descripción de $name", 'colordata' => ['hexcode' => $hex, 'comphexcode' => '', 'url' => '']];
+    'description' => "Descripción de $name", 'colordata' => ['hexcode' => $hex, 'comphexcode' => '', 'url' => ''],
+    'modelimage' => 'https://static.gorfactory.es/images/models/1138/print/p_1138_29_17_0.jpg', 'productimage' => $brand === 'STAMINA' ? 'https://evil.example.com/x.jpg' : 'https://static.gorfactory.es/images/models/1138/print/p_1138_29_17_0.jpg?c=' . $color];
 if ($path === '/api/v2.3/item/getcatalog' && ($_GET['brand'] ?? '') === 'roly_stamina' && ($_GET['lang'] ?? '') === 'es-ES') {
     $out(200, ['items' => [
         $item('CA6502', '6502', 'Beagle', '01', 'Blanco', 'FFFFFF', 'S', 'ROLY', 'Camisetas'), $item('CA6502', '6502', 'Beagle', '01', 'Blanco', 'FFFFFF', 'XL', 'ROLY', 'Camisetas'),
