@@ -66,3 +66,36 @@ Cuando alguien asigna (o reasigna) desde el ERP una orden de trabajo o una tarea
 3. Opcional, en `config/local.php`: `'admin_email' => 'correo@mobacreativa.com',` para que el administrador principal también reciba avisos de tareas; y `'mail' => ['enabled' => false],` para desactivar todos los envíos.
 
 Los correos salen con `mail()` del hosting, que firma con el SPF y DKIM del dominio en cPanel. Si alguno llega a spam, revisar en cPanel > Email Deliverability que mobacreativa.com aparece como válido.
+
+## Sincronización con Roly
+
+Una tarea programada de cPanel ejecuta cada día `tools/roly_sync.php` en el servidor: inicia sesión en la API de Roly (`clientsws.gorfactory.es:2096`, puerto abierto por Namecheap para esta cuenta), descarga catálogo y tarifa de Roly y Stamina y el stock del almacén de Murcia (2010), y lo envía al ERP en bloques firmados (`/?webhook=roly`, HMAC con marca de tiempo). El script nunca imprime precios, artículos ni credenciales, solo totales, y no permite dos ejecuciones a la vez.
+
+- Un producto por modelo, con proveedor «Roly (Gorfactory)», marca Roly o Stamina, colores, tallas e imagen. Si ya existía un producto con la misma referencia, se enlaza.
+- La sincronización solo gestiona coste, colores, tallas, imagen, marca, proveedor y si está activo. Nombre, márgenes, PVP, técnicas y notas son del usuario.
+- Coste del producto: el precio más habitual entre sus variantes. En los presupuestos con reparto por color y talla se usa el precio exacto de cada variante (salvo coste manual).
+- Precio, stock, próxima entrada e imagen de cada variante se guardan en `supplier_items`, sin crear versiones.
+- Las imágenes se muestran directamente desde `static.gorfactory.es` (permitido en la CSP); no ocupan espacio en el hosting.
+- Los modelos que desaparecen de Roly se desactivan solo si la sincronización llegó completa; si vuelven, se reactivan. Un producto desactivado a mano no se reactiva.
+- Estado: Configuración general > Sincronización Roly.
+
+Puesta en marcha:
+
+1. Exportar la base de datos e importar `database/005_supplier_items.sql` con phpMyAdmin (se puede importar más de una vez).
+2. Generar una clave aleatoria en la Terminal de cPanel con `openssl rand -hex 32`.
+3. Añadir a `config/local.php`, dentro del array:
+
+   ```php
+   'roly' => [
+       'username' => 'USUARIO_EXTRANET_ROLY',
+       'password' => 'CONTRASEÑA_EXTRANET_ROLY',
+       'sync_secret' => 'LA_CLAVE_GENERADA',
+   ],
+   ```
+
+4. Probar en la Terminal de cPanel: `cd ~/moba-erp && php tools/roly_sync.php`. Debe terminar con «Sincronización completada.» La primera vez puede tardar varios minutos.
+5. En cPanel > Cron Jobs, añadir una tarea diaria (por ejemplo a las 05:23):
+   `cd ~/moba-erp && php tools/roly_sync.php >> ~/roly-sync.log 2>&1`
+   (si `php` no es PHP 8.3 en la tarea programada, usar la ruta que indique cPanel, p. ej. `/usr/local/bin/php`).
+
+El registro `~/roly-sync.log` queda fuera de la web y solo contiene totales y errores.

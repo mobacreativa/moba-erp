@@ -17,7 +17,9 @@ if (!in_array(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), ['/', '/index.ph
 }
 
 header('Content-Type: text/html; charset=utf-8');
-$localOcrPolicy=field($_GET,'view')==='accounting' ? "; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src 'self' blob: data:; connect-src 'self' blob:; object-src 'none'" : '';
+// Imágenes de proveedor permitidas (catálogo sincronizado de Roly).
+$imageHosts=' https://static.gorfactory.es';
+$localOcrPolicy=field($_GET,'view')==='accounting' ? "; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; img-src 'self' blob: data:$imageHosts; connect-src 'self' blob:; object-src 'none'" : "; img-src 'self'$imageHosts";
 header("Content-Security-Policy: default-src 'self'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'".$localOcrPolicy);
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
@@ -124,7 +126,7 @@ if (!empty($_SESSION['authenticated']) && (field($_GET,'view') === 'erp' || (fie
 }
 ?>
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?= empty($_SESSION['authenticated']) ? 'Acceso' : 'Clientes' ?> · MOBA ERP</title><link rel="stylesheet" href="/erp.css?v=20261129"></head>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?= empty($_SESSION['authenticated']) ? 'Acceso' : 'Clientes' ?> · MOBA ERP</title><link rel="stylesheet" href="/erp.css?v=20261212b"></head>
 <?php if (empty($_SESSION['authenticated'])): ?>
 <body class="login-page"><main><section class="login card"><p class="muted">Acceso privado.</p>
 <?php if ($error): ?><p class="error" role="alert"><?= e($error) ?></p><?php endif ?>

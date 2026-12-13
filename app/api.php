@@ -7,6 +7,7 @@ require_once __DIR__.'/Pricing.php';
 require_once __DIR__.'/Records.php';
 
 require_once __DIR__.'/Quotes.php';
+require_once __DIR__.'/SupplierSync.php';
 
 require_once __DIR__.'/Mailer.php';
 require_once __DIR__.'/Notifier.php';
@@ -74,6 +75,11 @@ try {
 
             foreach (\Moba\Records::KINDS as $kind) { if (!in_array($kind,['work_order','task','account_entry','invoice_upload'],true)) { $result[$kind] = $records->all($kind); } }
 
+        } elseif ($action === 'supplier_variants') {
+            // Variantes del proveedor (sin la migración 005 se devuelve una lista vacía).
+            try { $result=(new \Moba\SupplierSync($db,$records))->variants(substr(field($_GET,'model'),0,40)); } catch (\PDOException) { $result=[]; }
+        } elseif ($action === 'supplier_status') {
+            try { $result=(new \Moba\SupplierSync($db,$records))->status(); } catch (\PDOException) { $result=['missing_table'=>true]; }
         } elseif ($action === 'history') { if (in_array(field($_GET,'kind'),['work_order','task','account_entry','invoice_upload'],true)) { throw new InvalidArgumentException('Utiliza el histórico de órdenes.'); } $result = $records->history(field($_GET,'kind'),field($_GET,'id')); }
 
         else { throw new InvalidArgumentException('Acción no válida.'); }

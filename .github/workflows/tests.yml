@@ -53,8 +53,14 @@ jobs:
           php tests/notify.php without-email-column
           php -r '$db = new PDO(getenv("MOBA_TEST_DSN"), getenv("MOBA_TEST_USER"), getenv("MOBA_TEST_PASSWORD")); $db->exec(file_get_contents("database/004_user_email.sql")); $db->exec(file_get_contents("database/004_user_email.sql"));'
           php tests/notify.php
+          php -r '$db = new PDO(getenv("MOBA_TEST_DSN"), getenv("MOBA_TEST_USER"), getenv("MOBA_TEST_PASSWORD")); $db->exec(file_get_contents("database/005_supplier_items.sql")); $db->exec(file_get_contents("database/005_supplier_items.sql"));'
+          php tests/roly.php
           php tests/configure.php
       - name: HTTP authentication and customer flow
+        env:
+          MOBA_TEST_DSN: 'mysql:host=127.0.0.1;port=3306;dbname=moba_test;charset=utf8mb4'
+          MOBA_TEST_USER: root
+          MOBA_TEST_PASSWORD: test-only
         run: |
           php -S 127.0.0.1:8080 -t public > /tmp/moba-php.log 2>&1 &
           PID=$!
@@ -63,6 +69,7 @@ jobs:
           python3 tests/tasks_http.py
           python3 tests/accounting_http.py
           python3 tests/shopify_http.py
+          bash tests/roly_runner.sh
           python3 tests/web_flow.py
       - name: Browser dependencies
         if: matrix.php == '8.2'
