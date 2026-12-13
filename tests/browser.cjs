@@ -44,6 +44,8 @@ const assert=require('node:assert/strict');
  await dialog.getByLabel('Buscar producto',{exact:true}).fill('ui-001');
  assert.equal(await dialog.getByLabel('Producto',{exact:true}).locator('option').count(),2);
  await dialog.getByLabel('Producto',{exact:true}).selectOption({label:'UI-001 · Browser garment'});
+ await dialog.getByLabel('Buscar producto',{exact:true}).fill('téxtil browser');
+ assert.equal(await dialog.getByLabel('Producto',{exact:true}).locator('option').count(),2); // categoría + proveedor
  await dialog.getByLabel('Buscar producto',{exact:true}).fill('BROWSER gárment');
  assert.notEqual(await dialog.getByLabel('Producto',{exact:true}).inputValue(),'');
  await dialog.getByLabel('Buscar producto',{exact:true}).fill('sin-coincidencias-xyz');

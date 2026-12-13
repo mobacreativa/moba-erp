@@ -115,18 +115,20 @@ function quoteEditor(){
 }
 function configure(){
   captureDraft();calculated=null;
-  $('fields').innerHTML=`<h2>Añadir producto</h2><div class="fields"><label>Buscar producto<input type="search" id="product-search" placeholder="Nombre o referencia" autocomplete="off"></label>${select('product_id','Producto',data.product.filter(x=>x.active).map(x=>[x.id,(x.reference?x.reference+' · ':'')+x.name]))}</div><p id="product-search-status" role="status"></p><div id="configuration"></div><p id="formerror" class="error" hidden></p>`;
+  $('fields').innerHTML=`<h2>Añadir producto</h2><div class="fields"><label>Buscar producto<input type="search" id="product-search" placeholder="Nombre, referencia, categoría, marca o proveedor" autocomplete="off"></label>${select('product_id','Producto',data.product.filter(x=>x.active).map(x=>[x.id,(x.reference?x.reference+' · ':'')+x.name]))}</div><p id="product-search-status" role="status"></p><div id="configuration"></div><p id="formerror" class="error" hidden></p>`;
   editing={kind:'configuration'};$('editor').showModal();$('editform').querySelector('button[type=submit]').textContent='Añadir al presupuesto';
 }
 function filterQuoteProducts(){
   const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es');
   const terms=normalize($('product-search').value).trim().split(/\s+/).filter(Boolean);
-  const products=data.product.filter(p=>p.active&&terms.every(term=>normalize(p.name+' '+(p.reference||'')).includes(term)));
+  // Busca en nombre, referencia, categoría, marca y proveedor (p. ej. «camiseta», «JHK», «Roly»).
+  const haystack=p=>normalize([p.name,p.reference,p.category,p.brand_id?name('brand',p.brand_id):'',p.supplier_id?name('supplier',p.supplier_id):''].join(' '));
+  const products=data.product.filter(p=>p.active&&terms.every(term=>haystack(p).includes(term)));
   const selector=$('editform').elements.product_id,previous=selector.value;
   selector.innerHTML='<option value="">Seleccionar…</option>'+products.map(p=>`<option value="${esc(p.id)}">${esc((p.reference?p.reference+' · ':'')+p.name)}</option>`).join('');
   selector.value=products.some(p=>p.id===previous)?previous:'';
   if(selector.value!==previous){calculated=null;productConfiguration();}
-  $('product-search-status').textContent=products.length?`${products.length} productos encontrados.`:'No hay productos que coincidan con la búsqueda.';
+  $('product-search-status').textContent=products.length?`${products.length} ${products.length===1?'producto encontrado':'productos encontrados'}.`:'No hay productos que coincidan con la búsqueda.';
 }
 $('editform').addEventListener('input',event=>{if(event.target.id==='product-search')filterQuoteProducts();});
 function productConfiguration(){
