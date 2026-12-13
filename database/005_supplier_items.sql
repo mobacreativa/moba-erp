@@ -26,7 +26,7 @@ ALTER TABLE supplier_items ADD COLUMN IF NOT EXISTS image_url VARCHAR(500) NULL 
 CREATE TABLE IF NOT EXISTS supplier_sync_runs (
  id CHAR(32) NOT NULL PRIMARY KEY,
  supplier VARCHAR(20) NOT NULL,
- started_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ started_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
  finished_at TIMESTAMP NULL,
  parts_expected INT UNSIGNED NOT NULL,
  parts_received INT UNSIGNED NOT NULL DEFAULT 0,
@@ -34,3 +34,5 @@ CREATE TABLE IF NOT EXISTS supplier_sync_runs (
  summary TEXT NULL,
  KEY supplier_started (supplier, started_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- Inicio con microsegundos para saber siempre cuál fue la última ejecución (también si ya se importó antes).
+ALTER TABLE supplier_sync_runs MODIFY started_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6);
