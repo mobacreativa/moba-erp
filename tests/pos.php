@@ -54,6 +54,19 @@ $mine=array_values(array_filter($day['sales'],fn($s)=>in_array($s['id'],[$s1['id
 check(count($mine)===3 && $day['totals']['card']>=3440 && $day['totals']['cash']>=4100,'Daily totals');
 denied(fn()=>$pos->sales('2026-02-30'),'Fecha');
 check($pos->sales('2001-01-01')['totals']['count']===0,'Empty day');
+// Anulación: solo administración, con motivo; se conserva y deja de contar en los totales.
+$dayBefore=$pos->sales(substr($s2['created_at'],0,10))['totals'];
+denied(fn()=>$pos->void(['id'=>$s2['id'],'reason'=>'Prueba'],$sales));
+denied(fn()=>$pos->void(['id'=>$s2['id'],'reason'=>'x'],$admin),'motivo');
+denied(fn()=>$pos->void(['id'=>999999,'reason'=>'Prueba'],$admin),'no existe');
+$v=$pos->void(['id'=>$s2['id'],'reason'=>'Ticket de prueba'],$admin);
+check($v['voided_at']!==null && $v['void_reason']==='Ticket de prueba' && $v['voided_by']==='Admin' && $v['number']===$s2['number'] && $v['total_cents']===3440,'Voided sale kept');
+denied(fn()=>$pos->void(['id'=>$s2['id'],'reason'=>'Otra vez'],$admin),'ya estaba');
+$dayAfter=$pos->sales(substr($s2['created_at'],0,10));
+check($dayAfter['totals']['card']===$dayBefore['card']-3440 && $dayAfter['totals']['count']===$dayBefore['count']-1 && $dayAfter['totals']['voided']===$dayBefore['voided']+1,'Voided excluded from totals');
+check(in_array($s2['id'],array_column($dayAfter['sales'],'id'),true),'Voided still listed');
+$s3=$pos->sale(['lines'=>[['product_id'=>$cap['id'],'quantity'=>1]],'payment'=>'card'],$sales);
+check((int)substr($s3['number'],-5)===(int)substr($exact['number'],-5)+1,'Numbering continues after void');
 // Ajustes del ticket.
 denied(fn()=>$pos->saveSettings(['ticket_width'=>'58'],$sales));
 denied(fn()=>$pos->saveSettings(['ticket_width'=>'100'],$admin),'Ancho');

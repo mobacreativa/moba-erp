@@ -67,6 +67,20 @@ const assert=require('node:assert/strict');
  await page.getByRole('row',{name:/Camiseta POS/}).getByRole('button',{name:'Reimprimir'}).click();
  await page.waitForFunction(()=>window.__printed===3);
  assert((await page.locator('#ticket').innerText()).includes('2 x Camiseta POS'));
+ // Anular el ticket de tarjeta: queda marcado, sale de los totales y se reimprime como anulado.
+ const cardRow=page.getByRole('row',{name:/1 x Gorra POS[\s\S]*Tarjeta/});
+ await cardRow.getByRole('button',{name:'Anular',exact:true}).click();
+ await dialog.getByRole('button',{name:'Anular ticket',exact:true}).click();
+ assert.equal(await dialog.getByLabel('Motivo de la anulación').evaluate(el=>el.validity.valueMissing),true); // el navegador exige el motivo
+ assert.equal(await dialog.isVisible(),true);
+ await dialog.getByLabel('Motivo de la anulación').fill('Ticket de prueba');
+ await dialog.getByRole('button',{name:'Anular ticket',exact:true}).click();await dialog.waitFor({state:'hidden'});
+ await page.getByText(/Ticket T\d{4}-\d{5} anulado\./).waitFor();
+ await cardRow.getByText('Anulado',{exact:true}).waitFor();
+ assert.equal(await cardRow.getByRole('button',{name:'Anular',exact:true}).count(),0);
+ const afterVoid=await totals();assert.equal(afterVoid.card,before.card);assert.equal(afterVoid.cash-before.cash,3300);
+ await cardRow.getByRole('button',{name:'Reimprimir'}).click();await page.waitForFunction(()=>window.__printed===4);
+ assert.match(await page.locator('#ticket').innerText(),/TICKET ANULADO[\s\S]*Ticket de prueba/);
  // Ajustes del ticket.
  await page.getByRole('button',{name:'Productos y ticket',exact:true}).click();
  await page.getByLabel('Ancho del papel',{exact:true}).selectOption('58');await page.getByRole('button',{name:'Guardar ajustes',exact:true}).click();

@@ -186,7 +186,7 @@ const assert=require('node:assert/strict');
  await page.getByLabel('Nota de avance',{exact:true}).fill('Ready for delivery');
  await page.getByRole('button',{name:'Guardar',exact:true}).click();
  await page.locator('#editor').waitFor({state:'hidden'});
- assert((await page.locator('#content').innerText()).includes('Terminada'));
+ await page.locator('#content').getByText('Terminada').first().waitFor(); // espera a que la vista se recargue tras guardar
  assert.equal(await page.getByRole('button',{name:'Usuarios',exact:true}).count(),0);
  await page.getByRole('link',{name:'Tareas generales',exact:true}).click();
  await page.getByRole('button',{name:'+ Crear tarea',exact:true}).click();
