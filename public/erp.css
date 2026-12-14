@@ -231,3 +231,67 @@ img.model-image{display:block;width:160px;height:160px;object-fit:contain;backgr
 }
 
 @media print{@page{size:A4;margin:18mm}body{display:block;background:white;font:11px Arial;color:#111}body>aside,body>main,dialog{display:none!important}#print{display:block!important}#print header{display:flex;justify-content:space-between}#print h1{font-size:26px}#print table{font-size:11px;margin:25px 0}#print tr{break-inside:avoid}#print .print-total{text-align:right;font-size:14px}#print .print-notes{white-space:pre-wrap}#print small{display:block}#print thead{display:table-header-group}#print th{background:none;color:#111}#print tbody tr:hover td{background:none}#print td,#print th{padding:6px 4px}}
+
+/* ---- POS: punto de venta ---- */
+.pos-tabs button[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.pos{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;align-items:start}
+.pos-products{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.pos-tile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:8px;height:auto;min-height:190px;padding:12px;white-space:normal;text-align:center;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.pos-tile:hover{border-color:var(--line-strong);background:#fff}
+.pos-tile:active{transform:scale(.98)}
+.pos-img{width:100px;height:100px;object-fit:contain;border-radius:8px;background:#fff}
+.pos-noimg{display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:700;color:var(--muted);background:var(--surface-2);border:1px solid var(--line)}
+.thumb.pos-noimg{font-size:14px;float:left}
+.pos-name{font-size:15px;font-weight:600;line-height:1.25}
+.pos-price{font-size:15px;font-weight:700;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.pos-count{position:absolute;top:8px;right:8px;min-width:28px;height:28px;padding:0 8px;border-radius:999px;background:var(--primary);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center}
+.pos-count[hidden]{display:none}
+.pos-cart{position:sticky;top:20px;margin:0}
+.pos-cart h2{margin-bottom:10px}
+.cart-lines{list-style:none;margin:0 0 10px;padding:0;max-height:42vh;overflow:auto}
+.cart-lines li{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.cart-name{font-weight:600;font-size:14px;overflow-wrap:anywhere}
+.cart-name small{display:block;font-weight:400;color:var(--muted)}
+.qty{display:flex;align-items:center;gap:4px}
+.qty button{width:36px;height:36px;padding:0;font-size:18px}
+.qty input{width:52px!important;height:36px!important;text-align:center;padding:4px}
+.cart-line-total{font-variant-numeric:tabular-nums;white-space:nowrap}
+.cart-remove{width:32px;height:32px;padding:0;font-size:18px;color:var(--danger);border-color:transparent;background:transparent}
+.pos-total{display:flex;justify-content:space-between;align-items:baseline;font-size:18px;margin:12px 0}
+.pos-total strong{font-size:30px;font-variant-numeric:tabular-nums}
+.pay-methods{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.pay-methods button{height:52px;font-size:16px}
+.pay-methods button[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.cash-given input{height:48px!important;font-size:20px;text-align:right}
+.quick-cash{display:flex;flex-wrap:wrap;gap:6px;margin:-6px 0 10px}
+.quick-cash button{height:36px;padding:0 12px}
+.change{font-size:18px;margin:4px 0 12px}
+.change strong{font-size:24px;color:var(--success)}
+.change .missing{color:var(--danger);font-weight:600}
+.cart-actions{display:grid;grid-template-columns:auto 1fr;gap:8px}
+.pos-charge{height:56px;font-size:17px}
+.last-sale{margin:12px 0 0}
+.last-sale button{height:30px;padding:0 10px;font-size:12px;margin-left:6px}
+#ticket{display:none}
+@media(max-width:1100px){.pos{grid-template-columns:1fr}.pos-cart{position:static}}
+@media(max-width:600px){.pos-products{grid-template-columns:repeat(2,minmax(0,1fr))}.pos-tile{min-height:160px}.pos-img{width:80px;height:80px}}
+
+/* Ticket para impresora térmica (80 o 58 mm). En el diálogo de impresión: márgenes «Ninguno» y sin encabezados. */
+@media print{
+  @page ticket{size:auto;margin:0}
+  body.pos-body{display:block;background:#fff}
+  body.pos-body>*:not(#ticket){display:none!important}
+  body.pos-body #ticket{display:block!important;page:ticket;color:#000;font:12px/1.35 "Courier New",Courier,monospace;padding:2mm 3mm}
+  body.pos-body #ticket.w80{width:72mm}
+  body.pos-body #ticket.w58{width:48mm;font-size:10px}
+  #ticket hr{border:0;border-top:1px dashed #000;margin:2mm 0}
+  #ticket .t-center{text-align:center}
+  #ticket .t-company{font-size:1.25em}
+  #ticket .t-row{display:flex;justify-content:space-between;gap:2mm}
+  #ticket .t-row span:first-child{overflow-wrap:anywhere}
+  #ticket .t-row span:last-child{white-space:nowrap}
+  #ticket .t-sub{padding-left:3mm;font-size:.9em}
+  #ticket .t-total{font-size:1.3em;font-weight:700}
+  #ticket .t-small{font-size:.85em}
+  #ticket .t-footer{margin:1mm 0}
+}

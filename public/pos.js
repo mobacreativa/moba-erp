@@ -1,0 +1,213 @@
+'use strict';
+// Punto de venta (POS): venta rápida con botones, cobro con tarjeta o efectivo (con cambio) y ticket térmico.
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur = cents => new Intl.NumberFormat('es-ES', {style:'currency', currency:'EUR'}).format((cents || 0) / 100);
+const num = cents => new Intl.NumberFormat('es-ES', {minimumFractionDigits:2, maximumFractionDigits:2}).format((cents || 0) / 100);
+const toCents = text => { const s = String(text ?? '').trim().replace(/\s|€/g, '').replace(',', '.'); return /^\d{1,7}(\.\d{1,2})?$/.test(s) ? Math.round(parseFloat(s) * 100) : null; };
+const payments = {card:'Tarjeta', cash:'Efectivo'};
+let data, tab = 'sell', payment = 'card', cashGiven = '', lastSale = null, salesDate = '', editing = null;
+const cart = new Map(); // id de producto → cantidad
+
+function notice(text, error = false) { $('notice').textContent = text; $('notice').className = error ? 'error' : 'success'; }
+async function api(action, payload, file) {
+  let options = {};
+  if (payload !== undefined) {
+    const body = new FormData(); body.append('csrf', data.csrf); body.append('payload', JSON.stringify(payload));
+    if (file) body.append('file', file);
+    options = {method:'POST', body};
+  }
+  const response = await fetch('/?api=' + action, options); let result;
+  try { result = await response.json(); } catch { throw Error('Respuesta inesperada. Comprueba la sesión y vuelve a intentarlo.'); }
+  if (!result.ok) throw Error(result.error || 'No se pudo completar la operación.');
+  return result.data;
+}
+async function load() { data = await api('pos_load'); }
+const img = (p, cls) => p.image ? `<img class="${cls}" src="/?api=pos_image&amp;key=${encodeURIComponent(p.image)}" alt="" loading="lazy" decoding="async">` : `<span class="${cls} pos-noimg" aria-hidden="true">${esc(p.name.trim().slice(0, 2).toUpperCase())}</span>`;
+const product = id => data.products.find(p => p.id === id);
+const cartTotal = () => [...cart].reduce((t, [id, q]) => t + (product(id)?.price_cents || 0) * q, 0);
+
+function render() {
+  document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
+  if (tab === 'sell') sell(); else if (tab === 'sales') sales(); else config();
+}
+
+// ---- Venta ---------------------------------------------------------------------------------------
+function sell() {
+  const items = data.products.filter(p => p.active);
+  const company = data.settings.company;
+  $('content').innerHTML = `${!company.name || !company.tax_id ? `<p class="error">Faltan el nombre o el NIF de la empresa para el ticket. ${data.actor.role === 'admin' ? 'Complétalos en <a href="/?view=erp&amp;section=configuration">Configuración general → Datos de empresa</a>.' : 'Pide a un administrador que los complete.'}</p>` : ''}
+  <div class="pos">
+    <section class="pos-products" aria-label="Productos">${items.map(p => `<button type="button" class="pos-tile" data-add="${p.id}" aria-label="Añadir ${esc(p.name)}, ${esc(eur(p.price_cents))}">${img(p, 'pos-img')}<span class="pos-name">${esc(p.name)}</span><span class="pos-price">${eur(p.price_cents)}</span><span class="pos-count" data-count="${p.id}" aria-hidden="true"></span></button>`).join('')
+      || `<p class="muted">No hay productos en el POS. ${data.actor.role === 'admin' ? 'Añádelos en <strong>Productos y ticket</strong>.' : 'Pide a un administrador que los configure.'}</p>`}</section>
+    <section class="pos-cart card" aria-label="Venta actual" id="cart"></section>
+  </div>`;
+  renderCart();
+}
+function renderCart() {
+  const total = cartTotal();
+  const given = toCents(cashGiven);
+  const enough = payment === 'card' || (given !== null && given >= total);
+  const lines = [...cart].filter(([id]) => product(id));
+  $('cart').innerHTML = `<h2>Venta actual</h2>
+    ${lines.length ? `<ul class="cart-lines">${lines.map(([id, q]) => { const p = product(id); return `<li><div class="cart-name">${esc(p.name)}<small>${eur(p.price_cents)} / ud.</small></div>
+      <div class="qty" role="group" aria-label="Cantidad de ${esc(p.name)}"><button type="button" data-dec="${id}" aria-label="Quitar una unidad de ${esc(p.name)}">−</button><input type="number" inputmode="numeric" min="1" max="999" step="1" value="${q}" data-qty="${id}" aria-label="Unidades de ${esc(p.name)}"><button type="button" data-inc="${id}" aria-label="Añadir una unidad de ${esc(p.name)}">+</button></div>
+      <strong class="cart-line-total">${eur(p.price_cents * q)}</strong><button type="button" class="cart-remove" data-remove="${id}" aria-label="Eliminar ${esc(p.name)} de la venta">×</button></li>`; }).join('')}</ul>`
+      : '<p class="muted">Pulsa un producto para añadirlo.</p>'}
+    <p class="pos-total"><span>Total</span><strong id="pos-total">${eur(total)}</strong></p>
+    <div class="pay-methods" role="group" aria-label="Forma de pago">${Object.entries(payments).map(([k, label]) => `<button type="button" data-pay="${k}" aria-pressed="${payment === k}">${label}</button>`).join('')}</div>
+    ${payment === 'cash' ? `<label class="cash-given">Entrega el cliente<input id="cash-given" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esc(cashGiven)}"></label>
+      <div class="quick-cash" role="group" aria-label="Importes rápidos"><button type="button" data-cash="exact">Importe exacto</button>${[5, 10, 20, 50].map(v => `<button type="button" data-cash="${v}">${v} €</button>`).join('')}</div>
+      <p class="change" id="change" aria-live="polite">${changeText(total, given)}</p>` : ''}
+    <div class="cart-actions"><button type="button" data-act="clear" ${lines.length ? '' : 'disabled'}>Vaciar</button><button type="button" class="primary pos-charge" data-act="charge" ${lines.length && enough ? '' : 'disabled'}>Cobrar e imprimir</button></div>
+    ${lastSale ? `<p class="muted last-sale">Última venta: ${esc(lastSale.number)} · ${eur(lastSale.total_cents)} <button type="button" data-reprint="${lastSale.id}">Reimprimir</button></p>` : ''}`;
+  document.querySelectorAll('[data-count]').forEach(el => { const q = cart.get(Number(el.dataset.count)) || 0; el.textContent = q ? q : ''; el.hidden = !q; });
+}
+function changeText(total, given) {
+  if (!total) return '';
+  if (given === null) return 'Introduce el importe que entrega el cliente.';
+  return given >= total ? `Cambio: <strong>${eur(given - total)}</strong>` : `<span class="missing">Faltan ${eur(total - given)}</span>`;
+}
+function setQty(id, q) { q = Math.max(0, Math.min(999, Math.floor(Number(q) || 0))); if (q) cart.set(id, q); else cart.delete(id); renderCart(); }
+
+async function charge(button) {
+  const total = cartTotal();
+  if (!cart.size || !total) return;
+  button.disabled = true;
+  try {
+    const sale = await api('pos_sale', {lines: [...cart].map(([product_id, quantity]) => ({product_id, quantity})), payment, cash_given: payment === 'cash' ? cashGiven : null});
+    if (sale.total_cents !== total) notice('Atención: el total se ha recalculado con los precios actuales.', true);
+    else notice(`Venta ${sale.number} registrada: ${eur(sale.total_cents)}${sale.change_cents ? ` · cambio ${eur(sale.change_cents)}` : ''}.`);
+    lastSale = sale; cart.clear(); cashGiven = ''; payment = 'card';
+    renderCart();
+    printTicket(sale);
+  } catch (e) { notice(e.message, true); button.disabled = false; }
+}
+
+// ---- Ticket ---------------------------------------------------------------------------------------
+function ticketHtml(sale) {
+  const c = data.settings.company;
+  const [d, t] = sale.created_at.split(' ');
+  const date = d.split('-').reverse().join('/') + ' ' + t.slice(0, 5);
+  return `<div class="t-center"><strong class="t-company">${esc(c.name || 'MOBA Creativa')}</strong>${c.tax_id ? `<br>NIF: ${esc(c.tax_id)}` : ''}${c.address ? `<br>${esc(c.address)}` : ''}${c.phone ? `<br>Tel. ${esc(c.phone)}` : ''}</div>
+    <hr><div class="t-center"><strong>FACTURA SIMPLIFICADA</strong><br>Nº ${esc(sale.number)}<br>${esc(date)}</div><hr>
+    ${sale.lines.map(l => `<div class="t-row"><span>${l.quantity} x ${esc(l.name)}</span><span>${num(l.total_cents)}</span></div>${l.quantity > 1 ? `<div class="t-sub">${num(l.unit_cents)} € / ud.</div>` : ''}`).join('')}
+    <hr><div class="t-row t-total"><span>TOTAL</span><span>${eur(sale.total_cents)}</span></div>
+    ${sale.vat.map(v => { const r = String(v.rate).replace('.', ','); return `<div class="t-row t-small"><span>Base imponible ${r} %</span><span>${num(v.base_cents)}</span></div><div class="t-row t-small"><span>Cuota IVA ${r} %</span><span>${num(v.tax_cents)}</span></div>`; }).join('')}
+    <div class="t-small">IVA incluido</div><hr>
+    <div class="t-row"><span>Pago</span><span>${payments[sale.payment]}</span></div>
+    ${sale.payment === 'cash' ? `<div class="t-row"><span>Entregado</span><span>${eur(sale.cash_given_cents)}</span></div><div class="t-row"><span>Cambio</span><span>${eur(sale.change_cents)}</span></div>` : ''}
+    <hr>${data.settings.footer ? `<div class="t-center t-footer">${esc(data.settings.footer)}</div>` : ''}<div class="t-center t-small">Atendido por ${esc(sale.user_name)}</div>`;
+}
+function printTicket(sale) {
+  const t = $('ticket');
+  t.className = 'w' + (data.settings.ticket_width === '58' ? '58' : '80');
+  t.innerHTML = ticketHtml(sale);
+  setTimeout(() => window.print(), 50);
+}
+
+// ---- Ventas del día --------------------------------------------------------------------------------
+async function sales() {
+  salesDate ||= data.settings.today;
+  $('content').innerHTML = '<p class="muted">Cargando…</p>';
+  let r;
+  try { r = await api('pos_sales&date=' + encodeURIComponent(salesDate)); } catch (e) { $('content').innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+  if (tab !== 'sales') return;
+  const all = r.totals.card + r.totals.cash;
+  $('content').innerHTML = `<div class="toolbar"><label>Día<input type="date" id="sales-date" value="${esc(salesDate)}"></label></div>
+    <div class="grid"><article>Ventas<b>${r.totals.count}</b></article><article>Tarjeta<b>${eur(r.totals.card)}</b></article><article>Efectivo<b>${eur(r.totals.cash)}</b></article><article>Total<b>${eur(all)}</b></article></div>
+    <div class="card scroll"><table><thead><tr><th>Ticket</th><th>Hora</th><th>Productos</th><th>Pago</th><th>Total</th><th></th></tr></thead><tbody>
+    ${r.sales.map(s => `<tr><td>${esc(s.number)}</td><td>${esc(s.created_at.slice(11, 16))}</td><td>${s.lines.map(l => `${l.quantity} x ${esc(l.name)}`).join('<br>')}</td><td>${payments[s.payment]}</td><td class="money">${eur(s.total_cents)}</td><td><button type="button" data-reprint="${s.id}">Reimprimir</button></td></tr>`).join('') || '<tr><td colspan="6">No hay ventas este día.</td></tr>'}
+    </tbody></table></div>`;
+  sales.cache = new Map(r.sales.map(s => [s.id, s]));
+}
+
+// ---- Configuración (administración) --------------------------------------------------------------------
+function config() {
+  const s = data.settings;
+  $('content').innerHTML = `<div class="toolbar"><button type="button" class="primary" data-act="new-product">+ Añadir producto</button></div>
+    <div class="card scroll"><table><thead><tr><th>Producto</th><th>Precio (IVA incl.)</th><th>IVA</th><th>Orden</th><th>Estado</th><th></th></tr></thead><tbody>
+    ${data.products.map(p => `<tr><td>${img(p, 'thumb')}<strong>${esc(p.name)}</strong></td><td class="money">${eur(p.price_cents)}</td><td>${String(p.vat).replace('.', ',')} %</td><td>${p.position}</td><td>${p.active ? 'Activo' : 'Inactivo'}</td><td><button type="button" data-edit="${p.id}">Editar</button></td></tr>`).join('') || '<tr><td colspan="6">Todavía no hay productos en el POS.</td></tr>'}
+    </tbody></table></div>
+    <form class="card" id="ticket-settings"><h2>Ticket</h2><p class="muted">La cabecera usa los datos de <a href="/?view=erp&amp;section=configuration">Configuración general → Datos de empresa</a>: ${s.company.name ? esc(s.company.name) + (s.company.tax_id ? ' · ' + esc(s.company.tax_id) : ' · <strong>falta el NIF</strong>') : '<strong>sin completar</strong>'}.</p>
+      <div class="fields"><label>Ancho del papel<select name="ticket_width" aria-label="Ancho del papel"><option value="80" ${s.ticket_width === '80' ? 'selected' : ''}>80 mm</option><option value="58" ${s.ticket_width === '58' ? 'selected' : ''}>58 mm</option></select></label>
+      <label class="full">Pie del ticket<textarea name="footer" rows="2" maxlength="300">${esc(s.footer)}</textarea></label></div>
+      <div class="form-actions"><button type="button" data-act="test-ticket">Imprimir ticket de prueba</button><button type="submit" class="primary">Guardar ajustes</button></div></form>`;
+}
+function productDialog(p = {active: true, vat: 21, position: 0}) {
+  editing = p;
+  $('fields').innerHTML = `<h2 id="editor-title">${p.id ? 'Editar producto del POS' : 'Nuevo producto del POS'}</h2><div class="fields">
+    <label class="full">Nombre<input name="name" required maxlength="120" value="${esc(p.name || '')}"></label>
+    <label>Precio con IVA (€)<input name="price" required inputmode="decimal" value="${p.price_cents != null ? num(p.price_cents) : ''}"></label>
+    <label>IVA<select name="vat" aria-label="IVA">${[21, 10, 4, 0].map(v => `<option value="${v}" ${Number(p.vat) === v ? 'selected' : ''}>${v} %</option>`).join('')}</select></label>
+    <label>Orden (menor primero)<input name="position" type="number" step="1" value="${p.position ?? 0}"></label>
+    <label class="full">Imagen (JPG, PNG o WebP, máx. 5 MB)<input name="image" type="file" accept="image/jpeg,image/png,image/webp"></label>
+    ${p.image ? `<div class="full">${img(p, 'model-image')}</div>` : ''}
+    <label class="full"><input name="active" type="checkbox" ${p.active ? 'checked' : ''}> Activo (visible en la venta)</label></div>`;
+  $('formerror').hidden = true;
+  $('editor').showModal();
+}
+
+// ---- Eventos ---------------------------------------------------------------------------------------
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  try {
+    if (b.dataset.tab) { tab = b.dataset.tab; notice(''); render(); return; }
+    if (b.dataset.add) { const id = Number(b.dataset.add); setQty(id, (cart.get(id) || 0) + 1); return; }
+    if (b.dataset.inc) { const id = Number(b.dataset.inc); setQty(id, (cart.get(id) || 0) + 1); return; }
+    if (b.dataset.dec) { const id = Number(b.dataset.dec); setQty(id, (cart.get(id) || 0) - 1); return; }
+    if (b.dataset.remove) { setQty(Number(b.dataset.remove), 0); return; }
+    if (b.dataset.pay) { payment = b.dataset.pay; if (payment === 'card') cashGiven = ''; renderCart(); if (payment === 'cash') $('cash-given').focus(); return; }
+    if (b.dataset.cash) { cashGiven = b.dataset.cash === 'exact' ? num(cartTotal()) : String(b.dataset.cash); renderCart(); return; }
+    if (b.dataset.reprint) { const id = Number(b.dataset.reprint); const s = lastSale?.id === id ? lastSale : sales.cache?.get(id); if (s) printTicket(s); return; }
+    if (b.dataset.edit) { productDialog(data.products.find(p => p.id === Number(b.dataset.edit))); return; }
+    if (b.dataset.act === 'new-product') { productDialog(); return; }
+    if (b.dataset.act === 'clear') { cart.clear(); cashGiven = ''; renderCart(); return; }
+    if (b.dataset.act === 'charge') { await charge(b); return; }
+    if (b.dataset.act === 'test-ticket') {
+      printTicket({id: 0, number: 'PRUEBA', created_at: new Date().toLocaleString('sv-SE').slice(0, 16), user_name: data.actor.name, payment: 'cash', total_cents: 1250, cash_given_cents: 2000, change_cents: 750,
+        lines: [{name: 'Producto de prueba', quantity: 2, unit_cents: 625, total_cents: 1250, vat: 21}], vat: [{rate: 21, base_cents: 1033, tax_cents: 217, total_cents: 1250}]}); return;
+    }
+  } catch (err) { notice(err.message, true); }
+});
+document.addEventListener('input', e => {
+  if (e.target.id === 'cash-given') {
+    cashGiven = e.target.value;
+    const total = cartTotal(), given = toCents(cashGiven);
+    $('change').innerHTML = changeText(total, given);
+    document.querySelector('[data-act="charge"]').disabled = !(cart.size && given !== null && given >= total);
+  }
+});
+document.addEventListener('change', e => {
+  if (e.target.dataset.qty) { setQty(Number(e.target.dataset.qty), e.target.value); return; }
+  if (e.target.id === 'sales-date') { salesDate = e.target.value; sales(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.target.id === 'cash-given' && e.key === 'Enter') { e.preventDefault(); const b = document.querySelector('[data-act="charge"]'); if (b && !b.disabled) b.click(); }
+});
+$('cancel').addEventListener('click', () => $('editor').close());
+$('editform').addEventListener('submit', async e => {
+  e.preventDefault();
+  const submit = e.submitter; submit.disabled = true;
+  const f = new FormData(e.target);
+  try {
+    let saved = await api('pos_product', {id: editing.id || 0, name: f.get('name'), price: f.get('price'), vat: f.get('vat'), position: f.get('position'), active: f.has('active')});
+    const file = f.get('image');
+    if (file && file.size) saved = await api('pos_product_image', {id: saved.id}, file);
+    $('editor').close(); await load(); render(); notice(`Producto «${saved.name}» guardado.`);
+  } catch (err) { $('formerror').hidden = false; $('formerror').textContent = err.message; }
+  finally { submit.disabled = false; }
+});
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'ticket-settings') return;
+  e.preventDefault();
+  const f = new FormData(e.target);
+  try { data.settings = await api('pos_settings', {ticket_width: f.get('ticket_width'), footer: f.get('footer')}); notice('Ajustes del ticket guardados.'); config(); }
+  catch (err) { notice(err.message, true); }
+});
+
+load().then(() => {
+  if (data.missing_table) { $('content').innerHTML = '<div class="card"><p>Falta importar <code>database/006_pos.sql</code> en phpMyAdmin para activar el POS.</p></div>'; notice(''); return; }
+  if (data.actor.role === 'admin') document.querySelector('[data-tab="config"]').hidden = false;
+  notice(''); render();
+}).catch(e => notice(e.message, true));

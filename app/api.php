@@ -8,6 +8,7 @@ require_once __DIR__.'/Records.php';
 
 require_once __DIR__.'/Quotes.php';
 require_once __DIR__.'/SupplierSync.php';
+require_once __DIR__.'/Pos.php';
 
 require_once __DIR__.'/Mailer.php';
 require_once __DIR__.'/Notifier.php';
@@ -32,6 +33,7 @@ try {
 
     $reader=new \Moba\InvoiceReader($records,$config['invoice_reader']??[],dirname(__DIR__).'/storage/invoices');
     $tasks = new \Moba\Tasks($records,$users,dirname(__DIR__).'/storage/task-files',$notifier);
+    $pos = new \Moba\Pos($db,$records,dirname(__DIR__).'/storage/pos-images',(string)($config['timezone'] ?? 'Europe/Madrid'));
     $action = field($_GET,'api');
 
     if (!str_starts_with($action,'team_')) { \Moba\Users::allow($actor,['admin','sales']); }
@@ -78,6 +80,12 @@ try {
         } elseif ($action === 'supplier_variants') {
             // Variantes del proveedor (sin la migración 005 se devuelve una lista vacía).
             try { $result=(new \Moba\SupplierSync($db,$records,field($_GET,'supplier') ?: 'roly'))->variants(substr(field($_GET,'model'),0,40)); } catch (\PDOException) { $result=[]; }
+        } elseif ($action === 'pos_load') {
+            // Sin la migración 006 el POS indica qué importar en lugar de fallar.
+            try { $result=['csrf'=>$_SESSION['csrf'],'actor'=>['role'=>$actor['role'],'name'=>$actor['name']],'products'=>$pos->products($actor['role']!=='admin'),'settings'=>$pos->settings()]; }
+            catch (\PDOException) { $result=['missing_table'=>true]; }
+        } elseif ($action === 'pos_sales') { $result=$pos->sales(field($_GET,'date'));
+        } elseif ($action === 'pos_image') { $pos->serveImage(field($_GET,'key'));
         } elseif ($action === 'supplier_status') {
             $result=[];
             foreach (array_keys(\Moba\SupplierSync::SUPPLIERS) as $key) {
@@ -115,6 +123,10 @@ try {
             'account_save' => (new \Moba\Accounting($records))->save($input,$actor),
             'team_task_save' => $tasks->save($input,$actor),
             'team_task_upload' => $tasks->attach($input,$_FILES['file']??[],$actor),
+            'pos_product' => $pos->saveProduct($input,$actor),
+            'pos_product_image' => $pos->uploadImage($input,$_FILES['file']??[],$actor),
+            'pos_sale' => $pos->sale($input,$actor),
+            'pos_settings' => $pos->saveSettings($input,$actor),
             'team_user' => $users->save($input,$actor),
 
             'team_order' => $orders->save($input,$actor),
