@@ -273,6 +273,10 @@ img.model-image{display:block;width:160px;height:160px;object-fit:contain;backgr
 .last-sale{margin:12px 0 0}
 .last-sale button{height:30px;padding:0 10px;font-size:12px;margin-left:6px}
 #ticket{display:none}
+.tag-void{background:var(--danger-bg);color:var(--danger)}
+tr.voided td{color:var(--muted)}
+tr.voided td.money{text-decoration:line-through}
+.grid article small{display:block;margin-top:4px;color:var(--muted);font-size:12px}
 @media(max-width:1100px){.pos{grid-template-columns:1fr}.pos-cart{position:static}}
 @media(max-width:600px){.pos-products{grid-template-columns:repeat(2,minmax(0,1fr))}.pos-tile{min-height:160px}.pos-img{width:80px;height:80px}}
 
@@ -294,4 +298,5 @@ img.model-image{display:block;width:160px;height:160px;object-fit:contain;backgr
   #ticket .t-total{font-size:1.3em;font-weight:700}
   #ticket .t-small{font-size:.85em}
   #ticket .t-footer{margin:1mm 0}
+  #ticket .t-void{font-weight:700;font-size:1.15em;margin-bottom:1mm}
 }

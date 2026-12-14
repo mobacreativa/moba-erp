@@ -126,6 +126,7 @@ try {
             'pos_product' => $pos->saveProduct($input,$actor),
             'pos_product_image' => $pos->uploadImage($input,$_FILES['file']??[],$actor),
             'pos_sale' => $pos->sale($input,$actor),
+            'pos_void' => $pos->void($input,$actor),
             'pos_settings' => $pos->saveSettings($input,$actor),
             'team_user' => $users->save($input,$actor),
 

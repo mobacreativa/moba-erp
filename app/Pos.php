@@ -160,6 +160,26 @@ final class Pos
         return self::sale_row($r);
     }
 
+    /** Anula un ticket por error o de prueba: se conserva con su número y deja de contar en los totales. */
+    public function void(array $p, array $actor): array
+    {
+        Users::allow($actor, ['admin']);
+        $id = filter_var($p['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $reason = is_string($p['reason'] ?? null) ? trim(preg_replace('/\s+/u', ' ', $p['reason'])) : '';
+        if ($id === false || $id === null) { throw new InvalidArgumentException('Ticket no válido.'); }
+        if (mb_strlen($reason) < 3 || mb_strlen($reason) > 255) { throw new InvalidArgumentException('Indica el motivo de la anulación (entre 3 y 255 caracteres).'); }
+        $sale = $this->get($id);
+        if ($sale['voided_at']) { throw new InvalidArgumentException('El ticket ya estaba anulado.'); }
+        try {
+            $q = $this->db->prepare('UPDATE pos_sales SET voided_at=?,voided_by=?,void_reason=? WHERE id=? AND voided_at IS NULL');
+            $q->execute([(new \DateTimeImmutable('now', new \DateTimeZone($this->timezone)))->format('Y-m-d H:i:s'), (string) ($actor['name'] ?? ''), $reason, $id]);
+        } catch (\PDOException) {
+            throw new InvalidArgumentException('Para anular tickets, importa antes database/007_pos_void.sql en phpMyAdmin.');
+        }
+        if ($q->rowCount() !== 1) { throw new InvalidArgumentException('El ticket ya estaba anulado.'); }
+        return $this->get($id);
+    }
+
     /** Ventas de un día (hora de Madrid) con totales por forma de pago. */
     public function sales(string $date): array
     {
@@ -167,8 +187,12 @@ final class Pos
         $q = $this->db->prepare('SELECT * FROM pos_sales WHERE created_at >= ? AND created_at < ? + INTERVAL 1 DAY ORDER BY created_at DESC, id DESC');
         $q->execute([$date . ' 00:00:00', $date . ' 00:00:00']);
         $sales = array_map(self::sale_row(...), $q->fetchAll(PDO::FETCH_ASSOC));
-        $totals = ['card' => 0, 'cash' => 0, 'count' => count($sales)];
-        foreach ($sales as $s) { $totals[$s['payment']] += $s['total_cents']; }
+        // Los tickets anulados se listan pero no cuentan en los totales.
+        $totals = ['card' => 0, 'cash' => 0, 'count' => 0, 'voided' => 0];
+        foreach ($sales as $s) {
+            if ($s['voided_at']) { $totals['voided']++; continue; }
+            $totals[$s['payment']] += $s['total_cents']; $totals['count']++;
+        }
         return ['date' => $date, 'sales' => $sales, 'totals' => $totals];
     }
 
@@ -222,6 +246,7 @@ final class Pos
         }
         return ['id' => (int) $r['id'], 'number' => $r['number'], 'created_at' => $r['created_at'], 'user_name' => $r['user_name'], 'payment' => $r['payment'],
             'total_cents' => (int) $r['total_cents'], 'cash_given_cents' => $r['cash_given_cents'] === null ? null : (int) $r['cash_given_cents'],
-            'change_cents' => $r['change_cents'] === null ? null : (int) $r['change_cents'], 'lines' => $lines, 'vat' => $breakdown];
+            'change_cents' => $r['change_cents'] === null ? null : (int) $r['change_cents'], 'lines' => $lines, 'vat' => $breakdown,
+            'voided_at' => $r['voided_at'] ?? null, 'voided_by' => $r['voided_by'] ?? null, 'void_reason' => $r['void_reason'] ?? null];
     }
 }

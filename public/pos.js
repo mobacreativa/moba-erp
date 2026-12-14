@@ -60,7 +60,7 @@ function renderCart() {
       <div class="quick-cash" role="group" aria-label="Importes rápidos"><button type="button" data-cash="exact">Importe exacto</button>${[5, 10, 20, 50].map(v => `<button type="button" data-cash="${v}">${v} €</button>`).join('')}</div>
       <p class="change" id="change" aria-live="polite">${changeText(total, given)}</p>` : ''}
     <div class="cart-actions"><button type="button" data-act="clear" ${lines.length ? '' : 'disabled'}>Vaciar</button><button type="button" class="primary pos-charge" data-act="charge" ${lines.length && enough ? '' : 'disabled'}>Cobrar e imprimir</button></div>
-    ${lastSale ? `<p class="muted last-sale">Última venta: ${esc(lastSale.number)} · ${eur(lastSale.total_cents)} <button type="button" data-reprint="${lastSale.id}">Reimprimir</button></p>` : ''}`;
+    ${lastSale ? `<p class="muted last-sale">Última venta: ${esc(lastSale.number)} · ${eur(lastSale.total_cents)}${lastSale.voided_at ? ' · <span class="tag tag-void">Anulado</span>' : ''} <button type="button" data-reprint="${lastSale.id}">Reimprimir</button>${data.actor.role === 'admin' && !lastSale.voided_at ? ` <button type="button" class="danger" data-void="${lastSale.id}">Anular</button>` : ''}</p>` : ''}`;
   document.querySelectorAll('[data-count]').forEach(el => { const q = cart.get(Number(el.dataset.count)) || 0; el.textContent = q ? q : ''; el.hidden = !q; });
 }
 function changeText(total, given) {
@@ -89,7 +89,8 @@ function ticketHtml(sale) {
   const c = data.settings.company;
   const [d, t] = sale.created_at.split(' ');
   const date = d.split('-').reverse().join('/') + ' ' + t.slice(0, 5);
-  return `<div class="t-center"><strong class="t-company">${esc(c.name || 'MOBA Creativa')}</strong>${c.tax_id ? `<br>NIF: ${esc(c.tax_id)}` : ''}${c.address ? `<br>${esc(c.address)}` : ''}${c.phone ? `<br>Tel. ${esc(c.phone)}` : ''}</div>
+  const voided = sale.voided_at ? `<div class="t-center t-void">*** TICKET ANULADO ***<br><span class="t-small">${esc(sale.voided_at.slice(0, 16).split(' ')[0].split('-').reverse().join('/') + ' ' + sale.voided_at.slice(11, 16))} · ${esc(sale.void_reason || '')}</span></div><hr>` : '';
+  return `${voided}<div class="t-center"><strong class="t-company">${esc(c.name || 'MOBA Creativa')}</strong>${c.tax_id ? `<br>NIF: ${esc(c.tax_id)}` : ''}${c.address ? `<br>${esc(c.address)}` : ''}${c.phone ? `<br>Tel. ${esc(c.phone)}` : ''}</div>
     <hr><div class="t-center"><strong>FACTURA SIMPLIFICADA</strong><br>Nº ${esc(sale.number)}<br>${esc(date)}</div><hr>
     ${sale.lines.map(l => `<div class="t-row"><span>${l.quantity} x ${esc(l.name)}</span><span>${num(l.total_cents)}</span></div>${l.quantity > 1 ? `<div class="t-sub">${num(l.unit_cents)} € / ud.</div>` : ''}`).join('')}
     <hr><div class="t-row t-total"><span>TOTAL</span><span>${eur(sale.total_cents)}</span></div>
@@ -115,9 +116,9 @@ async function sales() {
   if (tab !== 'sales') return;
   const all = r.totals.card + r.totals.cash;
   $('content').innerHTML = `<div class="toolbar"><label>Día<input type="date" id="sales-date" value="${esc(salesDate)}"></label></div>
-    <div class="grid"><article>Ventas<b>${r.totals.count}</b></article><article>Tarjeta<b>${eur(r.totals.card)}</b></article><article>Efectivo<b>${eur(r.totals.cash)}</b></article><article>Total<b>${eur(all)}</b></article></div>
+    <div class="grid"><article>Ventas<b>${r.totals.count}</b>${r.totals.voided ? `<small>${r.totals.voided} anulada${r.totals.voided === 1 ? '' : 's'} (no cuentan)</small>` : ''}</article><article>Tarjeta<b>${eur(r.totals.card)}</b></article><article>Efectivo<b>${eur(r.totals.cash)}</b></article><article>Total<b>${eur(all)}</b></article></div>
     <div class="card scroll"><table><thead><tr><th>Ticket</th><th>Hora</th><th>Productos</th><th>Pago</th><th>Total</th><th></th></tr></thead><tbody>
-    ${r.sales.map(s => `<tr><td>${esc(s.number)}</td><td>${esc(s.created_at.slice(11, 16))}</td><td>${s.lines.map(l => `${l.quantity} x ${esc(l.name)}`).join('<br>')}</td><td>${payments[s.payment]}</td><td class="money">${eur(s.total_cents)}</td><td><button type="button" data-reprint="${s.id}">Reimprimir</button></td></tr>`).join('') || '<tr><td colspan="6">No hay ventas este día.</td></tr>'}
+    ${r.sales.map(s => `<tr class="${s.voided_at ? 'voided' : ''}"><td>${esc(s.number)}${s.voided_at ? `<small><span class="tag tag-void">Anulado</span> ${esc(s.void_reason || '')} · ${esc(s.voided_by || '')}</small>` : ''}</td><td>${esc(s.created_at.slice(11, 16))}</td><td>${s.lines.map(l => `${l.quantity} x ${esc(l.name)}`).join('<br>')}</td><td>${payments[s.payment]}</td><td class="money">${eur(s.total_cents)}</td><td><button type="button" data-reprint="${s.id}">Reimprimir</button>${data.actor.role === 'admin' && !s.voided_at ? ` <button type="button" class="danger" data-void="${s.id}">Anular</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6">No hay ventas este día.</td></tr>'}
     </tbody></table></div>`;
   sales.cache = new Map(r.sales.map(s => [s.id, s]));
 }
@@ -134,7 +135,18 @@ function config() {
       <label class="full">Pie del ticket<textarea name="footer" rows="2" maxlength="300">${esc(s.footer)}</textarea></label></div>
       <div class="form-actions"><button type="button" data-act="test-ticket">Imprimir ticket de prueba</button><button type="submit" class="primary">Guardar ajustes</button></div></form>`;
 }
+function voidDialog(sale) {
+  editing = {mode: 'void', sale};
+  $('fields').innerHTML = `<h2 id="editor-title">Anular ticket ${esc(sale.number)}</h2>
+    <p>${eur(sale.total_cents)} · ${payments[sale.payment]} · ${esc(sale.created_at.slice(11, 16))}<br>${sale.lines.map(l => `${l.quantity} x ${esc(l.name)}`).join(', ')}</p>
+    <p class="muted">El ticket se conserva con su número (la numeración no puede tener huecos), queda marcado como anulado y deja de contar en los totales. Si se cobró de verdad, devuelve el importe al cliente.</p>
+    <label class="full">Motivo de la anulación<textarea name="reason" rows="2" required minlength="3" maxlength="255" placeholder="Por ejemplo: ticket de prueba, error al cobrar…"></textarea></label>`;
+  $('formerror').hidden = true;
+  $('editform').querySelector('button[type=submit]').textContent = 'Anular ticket';
+  $('editor').showModal();
+}
 function productDialog(p = {active: true, vat: 21, position: 0}) {
+  $('editform').querySelector('button[type=submit]').textContent = 'Guardar';
   editing = p;
   $('fields').innerHTML = `<h2 id="editor-title">${p.id ? 'Editar producto del POS' : 'Nuevo producto del POS'}</h2><div class="fields">
     <label class="full">Nombre<input name="name" required maxlength="120" value="${esc(p.name || '')}"></label>
@@ -160,6 +172,7 @@ document.addEventListener('click', async e => {
     if (b.dataset.pay) { payment = b.dataset.pay; if (payment === 'card') cashGiven = ''; renderCart(); if (payment === 'cash') $('cash-given').focus(); return; }
     if (b.dataset.cash) { cashGiven = b.dataset.cash === 'exact' ? num(cartTotal()) : String(b.dataset.cash); renderCart(); return; }
     if (b.dataset.reprint) { const id = Number(b.dataset.reprint); const s = lastSale?.id === id ? lastSale : sales.cache?.get(id); if (s) printTicket(s); return; }
+    if (b.dataset.void) { const id = Number(b.dataset.void); const s = lastSale?.id === id ? lastSale : sales.cache?.get(id); if (s) voidDialog(s); return; }
     if (b.dataset.edit) { productDialog(data.products.find(p => p.id === Number(b.dataset.edit))); return; }
     if (b.dataset.act === 'new-product') { productDialog(); return; }
     if (b.dataset.act === 'clear') { cart.clear(); cashGiven = ''; renderCart(); return; }
@@ -190,6 +203,15 @@ $('editform').addEventListener('submit', async e => {
   e.preventDefault();
   const submit = e.submitter; submit.disabled = true;
   const f = new FormData(e.target);
+  if (editing?.mode === 'void') {
+    try {
+      const v = await api('pos_void', {id: editing.sale.id, reason: f.get('reason')});
+      if (lastSale?.id === v.id) lastSale = v;
+      $('editor').close(); notice(`Ticket ${v.number} anulado.`); if (tab === 'sales') sales(); else render();
+    } catch (err) { $('formerror').hidden = false; $('formerror').textContent = err.message; }
+    finally { submit.disabled = false; }
+    return;
+  }
   try {
     let saved = await api('pos_product', {id: editing.id || 0, name: f.get('name'), price: f.get('price'), vat: f.get('vat'), position: f.get('position'), active: f.has('active')});
     const file = f.get('image');
