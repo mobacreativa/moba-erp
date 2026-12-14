@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /**
  * Barra lateral común a todas las pantallas autenticadas.
- * $current: home, quotes, customers, product, team, tasks, accounting o configuration.
+ * $current: home, quotes, customers, product, pos, team, tasks, accounting o configuration.
  * $spa: en la pantalla de presupuestos (erp.js) Inicio, Presupuestos, Productos y Configuración
  * son botones que cambian de vista sin recargar.
  */
@@ -15,6 +15,7 @@ function moba_sidebar(array $actor, string $current, bool $spa = false): string
         ['quotes', 'Presupuestos', '/?view=erp&section=quotes', $office],
         ['customers', 'Clientes', '/?view=customers', $office],
         ['product', 'Productos y servicios', '/?view=erp&section=product', $office],
+        ['pos', 'POS', '/?view=pos', $office],
         ['team', 'Flujo de trabajo', '/?view=team', true],
         ['tasks', 'Tareas generales', '/?view=tasks', true],
         ['accounting', 'Contabilidad', '/?view=accounting', $office],

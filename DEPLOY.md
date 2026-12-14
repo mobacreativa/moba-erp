@@ -115,3 +115,14 @@ Puesta en marcha:
 ## Miniaturas de proveedor
 
 Las fotos de los proveedores pesan cientos de KB. El ERP las muestra mediante `/?thumb=1&w=96|400&u=…` (solo con sesión iniciada y solo para los orígenes de `SupplierSync::SUPPLIERS`), que genera con GD una miniatura JPEG y la guarda en `storage/thumbs` (fuera de la web). Las sincronizaciones preparan las que falten de cada modelo. Si GD no está disponible, se redirige a la imagen original.
+
+## Punto de venta (POS)
+
+Menú «POS»: venta rápida con botones (imagen, nombre y precio), cantidades, cobro con tarjeta o efectivo (importe entregado y cambio) y ticket térmico (factura simplificada numerada T<año>-00001, con IVA desglosado). Los productos del POS son propios (no los del catálogo) y no llevan stock. Pueden vender administración y comercial; solo administración configura productos y ticket. El precio y el total los calcula siempre el servidor.
+
+1. Exportar la base de datos e importar `database/006_pos.sql` (se puede importar más de una vez).
+2. Completar Configuración general > Datos de empresa (nombre, NIF, dirección y teléfono): es la cabecera del ticket.
+3. POS > Productos y ticket: añadir los productos (precio con IVA incluido, tipo de IVA, orden e imagen) y elegir el ancho del papel (80 o 58 mm) y el pie del ticket. «Imprimir ticket de prueba» para comprobar la impresora.
+4. En el diálogo de impresión del navegador, la primera vez: elegir la impresora de tickets, márgenes «Ninguno» y desactivar «Encabezados y pies de página». Para imprimir sin diálogo en un equipo dedicado, abrir Chrome con `--kiosk-printing` (usa la impresora predeterminada).
+
+Las imágenes de los productos del POS se guardan reducidas en `storage/pos-images` (fuera de la web): incluir `storage/` en las copias de seguridad.
