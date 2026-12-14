@@ -14,6 +14,7 @@ const assert=require('node:assert/strict');
  const dialog=page.getByRole('dialog');
  async function create(section,fields){
   if(section==='Proveedores'){await nav.getByRole('link',{name:'Contabilidad',exact:true}).click();await page.getByRole('navigation',{name:'Contabilidad',exact:true}).getByRole('link',{name:'Proveedores',exact:true}).click();}
+  else if(section==='Productos y servicios'){await nav.getByRole('button',{name:section,exact:true}).click();}
   else{await nav.getByRole('button',{name:'Configuración general',exact:true}).click();await page.locator('#content').getByRole('button',{name:section,exact:true}).click();}
   await page.getByRole('button',{name:'+ Añadir',exact:true}).click();
   for(const [label,value] of fields)await dialog.getByLabel(label,{exact:true}).fill(value);
@@ -31,6 +32,20 @@ const assert=require('node:assert/strict');
  await dialog.getByLabel('DTF',{exact:true}).check();
  await dialog.getByLabel('RED · Browser red',{exact:true}).check();
  await dialog.getByLabel('Browser XL',{exact:true}).check();await save();
+ // Productos y servicios está en el menú principal (ya no en Configuración general) y se filtra por proveedor.
+ await nav.getByRole('button',{name:'Configuración general',exact:true}).click();
+ assert.equal(await page.locator('#content').getByRole('button',{name:'Productos y servicios',exact:true}).count(),0);
+ await nav.getByRole('button',{name:'Productos y servicios',exact:true}).click();
+ const supplierValue=await page.locator('#supplier-filter option',{hasText:'Browser supplier'}).getAttribute('value');
+ await page.getByLabel('Proveedor',{exact:true}).selectOption(supplierValue);
+ assert.equal(await page.locator('#content tbody tr').count(),1);
+ await page.getByRole('row',{name:/Browser garment/}).waitFor();
+ await page.getByText('1 producto con los filtros aplicados.',{exact:true}).waitFor();
+ await page.getByLabel('Buscar',{exact:true}).fill('sin-coincidencias-xyz');
+ await page.getByText('No hay registros.',{exact:true}).waitFor();
+ await page.getByLabel('Buscar',{exact:true}).fill('');
+ await page.getByLabel('Proveedor',{exact:true}).selectOption('');
+ assert(await page.locator('#content tbody tr').count()>1);
  await create('Tarifas y costes',[['Nombre','Browser DTF'],['Técnica (DTF, Bordado, Láser…)','DTF'],['Zona (Pecho, Espalda, Manga derecha…)','Pecho'],['Tamaño / formato','8x8'],['Importe sin IVA','1.2']]);await save();
  await nav.getByRole('button',{name:'Presupuestos',exact:true}).click();
  await page.getByRole('button',{name:'+ Nuevo presupuesto',exact:true}).click();

@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 /**
  * Barra lateral común a todas las pantallas autenticadas.
- * $current: home, quotes, customers, team, tasks, accounting o configuration.
- * $spa: en la pantalla de presupuestos (erp.js) Inicio, Presupuestos y Configuración
+ * $current: home, quotes, customers, product, team, tasks, accounting o configuration.
+ * $spa: en la pantalla de presupuestos (erp.js) Inicio, Presupuestos, Productos y Configuración
  * son botones que cambian de vista sin recargar.
  */
 function moba_sidebar(array $actor, string $current, bool $spa = false): string
@@ -14,6 +14,7 @@ function moba_sidebar(array $actor, string $current, bool $spa = false): string
         ['home', 'Inicio', '/?view=erp', $office],
         ['quotes', 'Presupuestos', '/?view=erp&section=quotes', $office],
         ['customers', 'Clientes', '/?view=customers', $office],
+        ['product', 'Productos y servicios', '/?view=erp&section=product', $office],
         ['team', 'Flujo de trabajo', '/?view=team', true],
         ['tasks', 'Tareas generales', '/?view=tasks', true],
         ['accounting', 'Contabilidad', '/?view=accounting', $office],
@@ -23,7 +24,7 @@ function moba_sidebar(array $actor, string $current, bool $spa = false): string
     foreach ($items as [$key, $label, $href, $visible]) {
         if (!$visible) { continue; }
         $active = $key === $current;
-        if ($spa && in_array($key, ['home', 'quotes', 'configuration'], true)) {
+        if ($spa && in_array($key, ['home', 'quotes', 'product', 'configuration'], true)) {
             $nav .= '<button type="button" data-view="' . e($key) . '"' . ($active ? ' class="selected"' : '') . '>' . e($label) . '</button>';
         } elseif ($key === 'team' && $current === 'team') {
             $nav .= '<button type="button" id="orders" class="selected" aria-current="page">' . e($label) . '</button>';

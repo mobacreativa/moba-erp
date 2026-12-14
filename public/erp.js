@@ -4,7 +4,7 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<'
 const money = value => value == null ? 'Coste pendiente' : new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR'}).format(value);
 const labels = {product:'Productos y servicios',rate:'Tarifas y costes',supplier:'Proveedores',brand:'Marcas',color:'Colores',size:'Tallas',settings:'Datos de empresa',suppliers:'Sincronización de proveedores',quotes:'Presupuestos',home:'Inicio',configuration:'Configuración general',new:'Nuevo presupuesto'};
 const statuses = {draft:'Borrador',issued:'Emitido',accepted:'Aceptado',rejected:'Rechazado',cancelled:'Anulado'};
-let data, view='home', editing, draft, calculated, filter='';
+let data, view='home', editing, draft, calculated, filter='', supplierFilter='';
 function notice(message='',error=false){$('notice').textContent=message;$('notice').className=error?'error':'success';}
 async function api(action,payload){
   const options=payload===undefined?{}:{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf:data.csrf,payload:JSON.stringify(payload)})};
@@ -26,11 +26,11 @@ $('go-back').addEventListener('click',()=>show(navigationStack.pop()||'home',fal
 function show(target,remember=true){
   if(remember&&target!==view)navigationStack.push(view==='new'?'quotes':view);
   $('go-back').hidden=target==='home';
-  view=target;filter='';$('title').textContent=labels[target]||target;
+  view=target;filter='';supplierFilter='';$('title').textContent=labels[target]||target;
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('selected',b.dataset.view===target));
   if(target==='configuration')configuration();else if(target==='suppliers')suppliersStatus();else if(target==='home')home();else if(target==='quotes')quotes();else if(target==='new'){draft={date:new Date().toLocaleDateString('en-CA'),valid_days:30,lines:[]};quoteEditor();}else catalog();
 }
-function configuration(){ $('content').innerHTML=`<div class="grid">${data.actor?.role==='admin'?'<a class="card button" href="/?view=team&amp;section=users">Usuarios</a>':''}${['product','rate','brand','color','size','settings'].map(k=>`<button class="card" data-view="${k}">${labels[k]}</button>`).join('')}${data.actor?.role==='admin'?`<button class="card" data-view="suppliers">${labels.suppliers}</button>`:''}</div>`; }
+function configuration(){ $('content').innerHTML=`<div class="grid">${data.actor?.role==='admin'?'<a class="card button" href="/?view=team&amp;section=users">Usuarios</a>':''}${['rate','brand','color','size','settings'].map(k=>`<button class="card" data-view="${k}">${labels[k]}</button>`).join('')}${data.actor?.role==='admin'?`<button class="card" data-view="suppliers">${labels.suppliers}</button>`:''}</div>`; }
 const suppliers={
   roly:{name:'Roly',title:'Roly y Stamina',warehouse:'Murcia',script:'roly_sync.php',images:['https://static.gorfactory.es/']},
   jhk:{name:'JHK',title:'JHK',warehouse:'Madrid',script:'jhk_sync.php',images:['https://s3-eu-west-1.amazonaws.com/resources.jhktshirt.com/','https://s3-eu-west-1.amazonaws.com/jhk-public/']},
@@ -68,9 +68,16 @@ function home(){
 }
 function quoteTable(rows){return `<div class="scroll"><table><thead><tr><th>Número</th><th>Cliente</th><th>Fecha</th><th>Estado</th><th>Total</th><th></th></tr></thead><tbody>${rows.map(q=>`<tr><td>${esc(q.name)}</td><td>${esc(q.customer.name)}</td><td>${esc(q.date)}</td><td>${statuses[q.status]}</td><td class="money">${money(q.total)}</td><td>${button('Abrir','openquote',q.id)}</td></tr>`).join('')||'<tr><td colspan="6">Todavía no hay presupuestos.</td></tr>'}</tbody></table></div>`}
 function quotes(){ $('content').innerHTML=`<div class="toolbar">${button('+ Nuevo presupuesto','new')}<input id="filter" placeholder="Buscar número o cliente" value="${esc(filter)}"></div><div class="card">${quoteTable(data.quote.filter(q=>(q.name+' '+q.customer.name).toLowerCase().includes(filter.toLowerCase())))}</div>`; }
+function supplierOptions(){
+  const counts=new Map();data.product.forEach(p=>counts.set(p.supplier_id||'',(counts.get(p.supplier_id||'')||0)+1));
+  const opts=[...counts.entries()].filter(([id])=>id).map(([id,n])=>[id,`${name('supplier',id)} (${n})`]).sort((a,b)=>a[1].localeCompare(b[1],'es'));
+  if(counts.get(''))opts.push(['none',`Sin proveedor (${counts.get('')})`]);
+  return `<label class="supplier-filter">Proveedor<select id="supplier-filter" aria-label="Proveedor"><option value="">Todos los proveedores (${data.product.length})</option>${opts.map(([id,t])=>`<option value="${esc(id)}" ${supplierFilter===id?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
+}
 function catalog(){
-  const rows=data[view].filter(x=>(x.name+' '+(x.reference||'')+' '+(x.code||'')+' '+(x.category||'')+' '+name('supplier',x.supplier_id)+' '+(x.brand_id?name('brand',x.brand_id):'')).toLowerCase().includes(filter.toLowerCase()));
-  $('content').innerHTML=`${view==='supplier'?'<p><a href="/?view=accounting">← Volver a Contabilidad</a></p>':''}<div class="toolbar">${button('+ Añadir','add')}${view==='product'?button('Importar CSV','import'):''}<input id="filter" placeholder="Buscar nombre, referencia, categoría, marca o proveedor" value="${esc(filter)}"></div><div class="card scroll"><table><thead><tr><th>Nombre</th><th>Información</th><th>Estado</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td>${view==='product'?thumb(r.image):''}<strong>${esc(r.name)}</strong><small>${esc(r.reference||r.code||'')}</small></td><td>${recordInfo(r)}</td><td>${r.active?'Activo':'Inactivo'}</td><td>${button('Editar','edit',r.id)} ${button('Histórico','history',r.id)} ${view==='product'?button('Duplicar','duplicate',r.id):''}</td></tr>`).join('')||'<tr><td colspan="4">No hay registros.</td></tr>'}</tbody></table></div>`;
+  const rows=data[view].filter(x=>(x.name+' '+(x.reference||'')+' '+(x.code||'')+' '+(x.category||'')+' '+name('supplier',x.supplier_id)+' '+(x.brand_id?name('brand',x.brand_id):'')).toLowerCase().includes(filter.toLowerCase())
+    &&(view!=='product'||!supplierFilter||(supplierFilter==='none'?!x.supplier_id:x.supplier_id===supplierFilter)));
+  $('content').innerHTML=`${view==='supplier'?'<p><a href="/?view=accounting">← Volver a Contabilidad</a></p>':''}<div class="toolbar">${button('+ Añadir','add')}${view==='product'?button('Importar CSV','import'):''}${view==='product'?supplierOptions():''}<label class="grow">Buscar<input id="filter" type="search" placeholder="Nombre, referencia, categoría, marca o proveedor" value="${esc(filter)}"></label></div>${view==='product'?`<p class="muted" id="catalog-count">${rows.length} ${rows.length===1?'producto':'productos'}${filter||supplierFilter?' con los filtros aplicados':''}.</p>`:''}<div class="card scroll"><table><thead><tr><th>Nombre</th><th>Información</th><th>Estado</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td>${view==='product'?thumb(r.image):''}<strong>${esc(r.name)}</strong><small>${esc(r.reference||r.code||'')}</small></td><td>${recordInfo(r)}</td><td>${r.active?'Activo':'Inactivo'}</td><td>${button('Editar','edit',r.id)} ${button('Histórico','history',r.id)} ${view==='product'?button('Duplicar','duplicate',r.id):''}</td></tr>`).join('')||'<tr><td colspan="4">No hay registros.</td></tr>'}</tbody></table></div>`;
 }
 function recordInfo(r){
   if(view==='product')return `${esc(r.category)} · ${esc(name('supplier',r.supplier_id))}<small>Coste: ${money(r.cost)} · PVP: ${r.pvp==null?'Automático':money(r.pvp)}</small>`;
@@ -210,5 +217,6 @@ $('editform').addEventListener('submit',async event=>{event.preventDefault();con
   else if(editing.kind==='import'){if(!editing.items?.length)throw Error('Selecciona un CSV válido.');while(editing.items.length){await api('save',{kind:'product',data:editing.items[0]});editing.items.shift();}$('editor').close();await load();catalog();notice('Importación completada.');}
   else await saveRecord(event);
 }catch(e){$('formerror').hidden=false;$('formerror').textContent=e.message}finally{submit.disabled=false;submit.textContent='Guardar'}});
+document.addEventListener('change',event=>{if(event.target.id==='supplier-filter'){supplierFilter=event.target.value;catalog();$('supplier-filter').focus();}});
 document.addEventListener('input',event=>{if(event.target.id==='filter'){filter=event.target.value;const position=event.target.selectionStart;if(view==='quotes')quotes();else catalog();$('filter').focus();$('filter').setSelectionRange(position,position);}});
-load().then(()=>show(['configuration','supplier','quotes'].includes(new URLSearchParams(location.search).get('section'))?new URLSearchParams(location.search).get('section'):'home')).catch(e=>notice(e.message,true));
+load().then(()=>show(['configuration','supplier','quotes','product'].includes(new URLSearchParams(location.search).get('section'))?new URLSearchParams(location.search).get('section'):'home')).catch(e=>notice(e.message,true));
