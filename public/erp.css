@@ -144,7 +144,7 @@ tbody tr:last-child td{border-bottom:0}
 tbody tr:hover td{background:#fbf8f3}
 td strong{font-weight:600}
 td small{display:block;color:var(--muted);margin-top:3px}
-td:has(>button),td:has(>a.button),td.actions{text-align:right;white-space:nowrap;width:1%}
+td:has(>button:not(.thumb-button)),td:has(>a.button),td.actions{text-align:right;white-space:nowrap;width:1%}
 td>button,td>a.button{height:32px;padding:0 12px;font-size:13px}
 td>button[data-action]{background:var(--surface);border-color:var(--line-strong);color:var(--ink)}
 td>button[data-action]:hover{background:var(--hover)}
@@ -189,6 +189,22 @@ img.thumb{float:left;width:40px;height:40px;object-fit:contain;background:#fff;b
 img.model-image{display:block;width:160px;height:160px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:var(--radius-sm);margin:0 0 12px}
 .toolbar>label.supplier-filter{min-width:220px;max-width:320px}
 #catalog-count{margin:-6px 0 10px}
+#viewer{width:min(1000px,95vw)}
+.product-view{display:grid;grid-template-columns:minmax(240px,420px) minmax(0,1fr);gap:24px;align-items:start;margin-bottom:12px}
+.product-figure{margin:0;background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:12px;text-align:center}
+.product-figure img.product-photo{display:block;width:100%;height:auto;max-height:520px;object-fit:contain;margin:0 auto}
+.product-figure figcaption{font-size:12px;margin-top:8px}
+.product-figure figcaption a{color:var(--ink-2)}
+.product-figure.no-image{display:flex;align-items:center;justify-content:center;min-height:220px;color:var(--muted)}
+.facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0 0 14px}
+.facts dt{color:var(--muted);font-size:13px}
+.facts dd{margin:0;font-weight:500}
+.facts dd small{display:block;color:var(--muted);font-weight:400}
+.chips.static .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-strong);padding:4px 10px;border-radius:999px;background:#fff;font-size:13px}
+.thumb-button{all:unset;cursor:pointer;display:inline-block;border-radius:6px}
+.thumb-button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.swatch.swatch-image{background-size:cover;background-position:center;width:16px;height:16px}
+@media(max-width:700px){.product-view{grid-template-columns:1fr}}
 @media(max-width:1100px){.split,.split.customers{grid-template-columns:1fr}.form-card{position:static}}
 @media(max-width:900px){
   body{display:block}

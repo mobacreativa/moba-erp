@@ -37,7 +37,7 @@ const suppliers={
 };
 const imageOk=u=>typeof u==='string'&&Object.values(suppliers).some(x=>x.images.some(pre=>u.startsWith(pre)&&!u.slice(pre.length).includes('..')));
 // Miniaturas generadas por el servidor (las fotos originales pesan cientos de KB).
-const thumb=(u,cls='thumb',alt='')=>imageOk(u)?`<img class="${cls}" src="/?thumb=1&amp;w=${cls==='model-image'?400:96}&amp;u=${encodeURIComponent(u)}" alt="${esc(alt)}" loading="lazy" decoding="async">`:'';
+const thumb=(u,cls='thumb',alt='')=>imageOk(u)?`<img class="${cls}" src="/?thumb=1&amp;w=${cls==='product-photo'?800:cls==='model-image'?400:96}&amp;u=${encodeURIComponent(u)}" alt="${esc(alt)}" loading="lazy" decoding="async">`:'';
 const fmtDay=v=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(v||'');return m?`${m[3]}/${m[2]}/${m[1]}`:''};
 const qtyFmt=n=>Number(n).toLocaleString('es-ES');
 const sizeOrder=['XXS','XS','S','M','L','XL','XXL','2XL','3XL','XXXL','4XL','5XL','6XL'];
@@ -77,7 +77,7 @@ function supplierOptions(){
 function catalog(){
   const rows=data[view].filter(x=>(x.name+' '+(x.reference||'')+' '+(x.code||'')+' '+(x.category||'')+' '+name('supplier',x.supplier_id)+' '+(x.brand_id?name('brand',x.brand_id):'')).toLowerCase().includes(filter.toLowerCase())
     &&(view!=='product'||!supplierFilter||(supplierFilter==='none'?!x.supplier_id:x.supplier_id===supplierFilter)));
-  $('content').innerHTML=`${view==='supplier'?'<p><a href="/?view=accounting">← Volver a Contabilidad</a></p>':''}<div class="toolbar">${button('+ Añadir','add')}${view==='product'?button('Importar CSV','import'):''}${view==='product'?supplierOptions():''}<label class="grow">Buscar<input id="filter" type="search" placeholder="Nombre, referencia, categoría, marca o proveedor" value="${esc(filter)}"></label></div>${view==='product'?`<p class="muted" id="catalog-count">${rows.length} ${rows.length===1?'producto':'productos'}${filter||supplierFilter?' con los filtros aplicados':''}.</p>`:''}<div class="card scroll"><table><thead><tr><th>Nombre</th><th>Información</th><th>Estado</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td>${view==='product'?thumb(r.image):''}<strong>${esc(r.name)}</strong><small>${esc(r.reference||r.code||'')}</small></td><td>${recordInfo(r)}</td><td>${r.active?'Activo':'Inactivo'}</td><td>${button('Editar','edit',r.id)} ${button('Histórico','history',r.id)} ${view==='product'?button('Duplicar','duplicate',r.id):''}</td></tr>`).join('')||'<tr><td colspan="4">No hay registros.</td></tr>'}</tbody></table></div>`;
+  $('content').innerHTML=`${view==='supplier'?'<p><a href="/?view=accounting">← Volver a Contabilidad</a></p>':''}<div class="toolbar">${button('+ Añadir','add')}${view==='product'?button('Importar CSV','import'):''}${view==='product'?supplierOptions():''}<label class="grow">Buscar<input id="filter" type="search" placeholder="Nombre, referencia, categoría, marca o proveedor" value="${esc(filter)}"></label></div>${view==='product'?`<p class="muted" id="catalog-count">${rows.length} ${rows.length===1?'producto':'productos'}${filter||supplierFilter?' con los filtros aplicados':''}.</p>`:''}<div class="card scroll"><table><thead><tr><th>Nombre</th><th>Información</th><th>Estado</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td>${view==='product'&&imageOk(r.image)?`<button type="button" class="thumb-button" data-action="view" data-id="${esc(r.id)}" aria-label="Ver ${esc(r.name)}">${thumb(r.image)}</button>`:''}<strong>${esc(r.name)}</strong><small>${esc(r.reference||r.code||'')}</small></td><td>${recordInfo(r)}</td><td>${r.active?'Activo':'Inactivo'}</td><td>${view==='product'?button('Ver','view',r.id)+' ':''}${button('Editar','edit',r.id)} ${button('Histórico','history',r.id)} ${view==='product'?button('Duplicar','duplicate',r.id):''}</td></tr>`).join('')||'<tr><td colspan="4">No hay registros.</td></tr>'}</tbody></table></div>`;
 }
 function recordInfo(r){
   if(view==='product')return `${esc(r.category)} · ${esc(name('supplier',r.supplier_id))}<small>Coste: ${money(r.cost)} · PVP: ${r.pvp==null?'Automático':money(r.pvp)}</small>`;
@@ -196,8 +196,33 @@ async function previewImport(file){
   for(const r of editing.items){if(!r.name||[r.cost,r.pvp].some(v=>v!==null&&(!Number.isFinite(Number(v))||Number(v)<0)))throw Error('Hay nombres o importes no válidos. Corrige el CSV antes de importar.');}
   $('importpreview').innerHTML=`<p>${editing.items.length} productos nuevos. Revisa antes de confirmar.</p><div class="scroll"><table>${editing.items.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc(r.reference)}</td><td>${r.cost==null?'Sin coste':money(r.cost)}</td><td>${r.pvp==null?'Automático':money(r.pvp)}</td></tr>`).join('')}</table></div>`;
 }
+function viewProduct(id){
+  const p=find('product',id);if(!p)return;
+  const sp=suppliers[p.source];
+  const colors=data.color.filter(c=>(p.color_ids||[]).includes(c.id)).sort((a,b)=>String(a.name).localeCompare(String(b.name),'es'));
+  const sizes=data.size.filter(x=>(p.size_ids||[]).includes(x.id)).sort((a,b)=>bySize(a.name,b.name));
+  const row=(label,value)=>value?`<dt>${esc(label)}</dt><dd>${value}</dd>`:'';
+  const photo=imageOk(p.image)?`<figure class="product-figure">${thumb(p.image,'product-photo',p.name)}<figcaption><a href="${esc(p.image)}" target="_blank" rel="noopener noreferrer">Ver imagen original a tamaño completo</a></figcaption></figure>`:'<div class="product-figure no-image">Sin imagen</div>';
+  $('viewer-content').innerHTML=`<h2 id="viewer-title">${esc(p.name)}</h2><div class="product-view">${photo}<div><dl class="facts">${row('Referencia',esc(p.reference||''))}${row('Categoría',esc(p.category||''))}${row('Marca',p.brand_id?esc(name('brand',p.brand_id)):'')}${row('Proveedor',p.supplier_id?esc(name('supplier',p.supplier_id)):'')}${row('Coste de compra',p.cost==null?'Desconocido':money(p.cost)+(sp?' <small>(precio más habitual; en presupuestos se usa el de cada color y talla)</small>':''))}${row('PVP base',p.pvp==null?'Automático':money(p.pvp))}${row('Cantidad mínima',esc(p.min_qty||1))}${row('Estado',p.active?'Activo':'Inactivo')}</dl>
+    ${colors.length?`<h3>Colores (${colors.length})</h3><div class="chips static">${colors.map(c=>`<span class="chip"><span class="swatch" data-code="${esc(c.code||'')}" data-hex="${esc(/^#[0-9a-f]{6}$/i.test(c.hex||'')?c.hex:'#cccccc')}"></span>${esc((c.code?c.code+' · ':'')+c.name)}</span>`).join('')}</div>`:''}
+    ${sizes.length?`<h3>Tallas</h3><div class="chips static">${sizes.map(x=>`<span class="chip">${esc(x.name)}</span>`).join('')}</div>`:''}
+    ${p.notes?`<h3>Descripción</h3><p class="preserve-lines">${esc(p.notes)}</p>`:''}</div></div>
+    ${sp&&p.supplier_model?`<h3>Variantes de ${esc(sp.name)} · precio y stock</h3><div id="viewer-variants"><p class="muted">Cargando…</p></div>`:''}`;
+  $('viewer-content').querySelectorAll('[data-hex]').forEach(el=>{el.style.background=el.dataset.hex;}); // la CSP no permite style="" en el HTML
+  $('viewer-edit').dataset.id=id;
+  $('viewer').showModal();
+  if(sp&&p.supplier_model){
+    variantsTable(p.source,p.supplier_model).then(h=>{const el=$('viewer-variants');if(el)el.innerHTML=h;});
+    // Muestra real de cada color cuando el proveedor da imagen en lugar de código HEX (JHK).
+    api('supplier_variants&supplier='+encodeURIComponent(p.source)+'&model='+encodeURIComponent(p.supplier_model)).then(rows=>{
+      const img=new Map();rows.forEach(v=>{if(imageOk(v.image_url)&&!img.has(v.color_code))img.set(v.color_code,v.image_url);});
+      $('viewer-content').querySelectorAll('.swatch[data-code]').forEach(el=>{const u=img.get(el.dataset.code);if(u){el.style.backgroundImage=`url("/?thumb=1&w=96&u=${encodeURIComponent(u)}")`;el.classList.add('swatch-image');}});
+    }).catch(()=>{});
+  }
+}
 async function act(action,id){
   if(action==='new'||action==='quotes'){show(action);return}
+  if(action==='view'){viewProduct(id);return}
   if(action==='add'){edit(view);return}if(action==='edit'){edit(view,id);return}if(action==='duplicate'){edit('product',id,true);return}
   if(action==='history'||action==='quotehistory'){await history(action==='quotehistory'?'quote':view,id);return}
   if(action==='configure'){configure();return}if(action==='calculate'){await calculate();return}if(action==='savequote'){await saveQuote();return}
@@ -218,5 +243,7 @@ $('editform').addEventListener('submit',async event=>{event.preventDefault();con
   else await saveRecord(event);
 }catch(e){$('formerror').hidden=false;$('formerror').textContent=e.message}finally{submit.disabled=false;submit.textContent='Guardar'}});
 document.addEventListener('change',event=>{if(event.target.id==='supplier-filter'){supplierFilter=event.target.value;catalog();$('supplier-filter').focus();}});
+$('viewer-close').addEventListener('click',()=>$('viewer').close());
+$('viewer-edit').addEventListener('click',()=>{const id=$('viewer-edit').dataset.id;$('viewer').close();edit('product',id);});
 document.addEventListener('input',event=>{if(event.target.id==='filter'){filter=event.target.value;const position=event.target.selectionStart;if(view==='quotes')quotes();else catalog();$('filter').focus();$('filter').setSelectionRange(position,position);}});
 load().then(()=>show(['configuration','supplier','quotes','product'].includes(new URLSearchParams(location.search).get('section'))?new URLSearchParams(location.search).get('section'):'home')).catch(e=>notice(e.message,true));

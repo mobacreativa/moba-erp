@@ -41,6 +41,16 @@ const assert=require('node:assert/strict');
  assert.equal(await page.locator('#content tbody tr').count(),1);
  await page.getByRole('row',{name:/Browser garment/}).waitFor();
  await page.getByText('1 producto con los filtros aplicados.',{exact:true}).waitFor();
+ // Ficha «Ver»: solo lectura, con imagen (o «Sin imagen»), datos, colores y tallas; pasa a Editar.
+ await page.getByRole('row',{name:/Browser garment/}).getByRole('button',{name:'Ver',exact:true}).click();
+ const viewer=page.getByRole('dialog',{name:'Browser garment'});
+ await viewer.getByText('Sin imagen',{exact:true}).waitFor();
+ for(const t of ['UI-001','Textil','Browser brand','Browser supplier','RED · Browser red','Browser XL'])await viewer.getByText(t,{exact:true}).waitFor();
+ await viewer.getByRole('button',{name:'Editar',exact:true}).click();
+ await dialog.getByLabel('Referencia',{exact:true}).waitFor();assert.equal(await dialog.getByLabel('Referencia',{exact:true}).inputValue(),'UI-001');
+ await dialog.getByRole('button',{name:'Cancelar',exact:true}).click();await dialog.waitFor({state:'hidden'});
+ await page.getByRole('row',{name:/Browser garment/}).getByRole('button',{name:'Ver',exact:true}).click();
+ await viewer.getByRole('button',{name:'Cerrar',exact:true}).click();await viewer.waitFor({state:'hidden'});
  await page.getByLabel('Buscar',{exact:true}).fill('sin-coincidencias-xyz');
  await page.getByText('No hay registros.',{exact:true}).waitFor();
  await page.getByLabel('Buscar',{exact:true}).fill('');

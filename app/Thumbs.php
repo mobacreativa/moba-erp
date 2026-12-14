@@ -7,7 +7,10 @@ require_once __DIR__ . '/SupplierSync.php';
 /** Miniaturas JPEG de imágenes de proveedor, guardadas en storage/thumbs (fuera de la web). */
 final class Thumbs
 {
-    public const WIDTHS = [96, 400];
+    /** Anchos servidos por /?thumb=1. 800 solo se genera al abrir la ficha de un producto. */
+    public const WIDTHS = [96, 400, 800];
+    /** Anchos que preparan las sincronizaciones (listas y ficha de edición). */
+    public const WARM_WIDTHS = [96, 400];
 
     public static function path(string $url, int $width): string
     {
@@ -65,7 +68,7 @@ final class Thumbs
     {
         $made = 0; $failed = 0;
         foreach (array_unique(array_filter(array_map(fn($u) => SupplierSync::image($u), $urls))) as $url) {
-            $missing = array_values(array_filter(self::WIDTHS, fn($w) => !self::exists($url, $w)));
+            $missing = array_values(array_filter(self::WARM_WIDTHS, fn($w) => !self::exists($url, $w)));
             if (!$missing) { continue; }
             if ($made + $failed >= $limit) { break; }
             self::render($url, $missing) ? $made++ : $failed++;
