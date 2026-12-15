@@ -100,7 +100,35 @@ function ticketHtml(sale) {
     ${sale.payment === 'cash' ? `<div class="t-row"><span>Entregado</span><span>${eur(sale.cash_given_cents)}</span></div><div class="t-row"><span>Cambio</span><span>${eur(sale.change_cents)}</span></div>` : ''}
     <hr>${data.settings.footer ? `<div class="t-center t-footer">${esc(data.settings.footer)}</div>` : ''}<div class="t-center t-small">Atendido por ${esc(sale.user_name)}</div>`;
 }
+// Texto plano para RawBT (impresora térmica por USB/Bluetooth/red en Android): 48 columnas en 80 mm, 32 en 58 mm.
+function ticketText(sale) {
+  const W = data.settings.ticket_width === '58' ? 32 : 48, c = data.settings.company, out = [];
+  const clip = v => String(v ?? '').replace(/\s+/g, ' ').trim();
+  const wrap = text => { const lines = []; let line = ''; for (const w of clip(text).split(' ')) { if (line && (line + ' ' + w).length > W) { lines.push(line); line = ''; } line = line ? line + ' ' + w : w; while (line.length > W) { lines.push(line.slice(0, W)); line = line.slice(W); } } if (line) lines.push(line); return lines; };
+  const center = text => wrap(text).forEach(l => out.push(' '.repeat(Math.floor((W - l.length) / 2)) + l));
+  const row = (left, right) => { right = clip(right); const lines = wrap(left); const last = lines.pop() || ''; lines.forEach(l => out.push(l));
+    if (last.length + 1 + right.length <= W) out.push(last + ' '.repeat(W - last.length - right.length) + right); else { out.push(last); out.push(' '.repeat(W - right.length) + right); } };
+  const hr = () => out.push('-'.repeat(W));
+  const fdate = v => v.slice(0, 10).split('-').reverse().join('/') + ' ' + v.slice(11, 16);
+  if (sale.voided_at) { center('*** TICKET ANULADO ***'); center(fdate(sale.voided_at) + ' · ' + (sale.void_reason || '')); hr(); }
+  center((c.name || 'MOBA Creativa').toUpperCase()); if (c.tax_id) center('NIF: ' + c.tax_id); if (c.address) center(c.address); if (c.phone) center('Tel. ' + c.phone);
+  hr(); center('FACTURA SIMPLIFICADA'); center('Nº ' + sale.number); center(fdate(sale.created_at)); hr();
+  sale.lines.forEach(l => { row(`${l.quantity} x ${l.name}`, num(l.total_cents)); if (l.quantity > 1) out.push('   ' + num(l.unit_cents) + ' € / ud.'); });
+  hr(); row('TOTAL', eur(sale.total_cents));
+  sale.vat.forEach(v => { const r = String(v.rate).replace('.', ','); row(`Base imponible ${r} %`, num(v.base_cents)); row(`Cuota IVA ${r} %`, num(v.tax_cents)); });
+  out.push('IVA incluido'); hr(); row('Pago', payments[sale.payment]);
+  if (sale.payment === 'cash') { row('Entregado', eur(sale.cash_given_cents)); row('Cambio', eur(sale.change_cents)); }
+  hr(); if (data.settings.footer) data.settings.footer.split(/\r?\n/).forEach(center); center('Atendido por ' + sale.user_name);
+  return out.join('\n').replace(/\u00a0|\u202f/g, ' ') + '\n\n\n\n';
+}
+const printerKey = 'moba-pos-printer';
+function printerMode() { try { return localStorage.getItem(printerKey) === 'rawbt' ? 'rawbt' : 'browser'; } catch { return 'browser'; } }
 function printTicket(sale) {
+  if (printerMode() === 'rawbt') {
+    // Abre la app RawBT con el texto del ticket; imprime directamente, sin el diálogo de impresión de Chrome.
+    location.href = 'intent:' + encodeURIComponent(ticketText(sale)) + '#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';
+    return;
+  }
   const t = $('ticket');
   t.className = 'w' + (data.settings.ticket_width === '58' ? '58' : '80');
   t.innerHTML = ticketHtml(sale);
@@ -132,6 +160,7 @@ function config() {
     </tbody></table></div>
     <form class="card" id="ticket-settings"><h2>Ticket</h2><p class="muted">La cabecera usa los datos de <a href="/?view=erp&amp;section=configuration">Configuración general → Datos de empresa</a>: ${s.company.name ? esc(s.company.name) + (s.company.tax_id ? ' · ' + esc(s.company.tax_id) : ' · <strong>falta el NIF</strong>') : '<strong>sin completar</strong>'}.</p>
       <div class="fields"><label>Ancho del papel<select name="ticket_width" aria-label="Ancho del papel"><option value="80" ${s.ticket_width === '80' ? 'selected' : ''}>80 mm</option><option value="58" ${s.ticket_width === '58' ? 'selected' : ''}>58 mm</option></select></label>
+      <label>Impresora en este dispositivo<select id="printer-mode" aria-label="Impresora en este dispositivo"><option value="browser" ${printerMode() === 'browser' ? 'selected' : ''}>Diálogo de impresión del navegador</option><option value="rawbt" ${printerMode() === 'rawbt' ? 'selected' : ''}>Directa con la app RawBT (Android)</option></select></label>
       <label class="full">Pie del ticket<textarea name="footer" rows="2" maxlength="300">${esc(s.footer)}</textarea></label></div>
       <div class="form-actions"><button type="button" data-act="test-ticket">Imprimir ticket de prueba</button><button type="submit" class="primary">Guardar ajustes</button></div></form>`;
 }
@@ -200,6 +229,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.dataset.qty) { setQty(Number(e.target.dataset.qty), e.target.value); return; }
+  if (e.target.id === 'printer-mode') { try { localStorage.setItem(printerKey, e.target.value); notice(e.target.value === 'rawbt' ? 'Este dispositivo imprimirá los tickets directamente con RawBT.' : 'Este dispositivo usará el diálogo de impresión del navegador.'); } catch { notice('Este navegador no permite guardar la preferencia de impresora.', true); } return; }
   if (e.target.id === 'sales-date') { salesDate = e.target.value; sales(); }
 });
 document.addEventListener('keydown', e => {
