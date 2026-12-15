@@ -33,7 +33,7 @@ check($hook->handle($body,['topic'=>'orders/paid']+$h)['result']==='Evento ignor
 check(count($w->all($root))===$before,'Nothing created by rejected calls');
 $out=$hook->handle($body,$h);check($out['status']===200 && $out['result']==='Orden creada.','Order created');
 $o=$r->get('work_order',$out['order_id']);
-check($o['source']==='shopify' && $o['shopify_order_id']===(string)$order['id'] && $o['shopify_order_name']==='#1001','Source fields');
+check($o['source']==='shopify' && $o['shopify_order_id']===(string)$order['id'] && $o['shopify_order_name']==='#1001' && $o['order_number']==='#1001','Source fields');
 check($o['name']==='Shopify #1001 · Lucía Pérez' && (int)$o['assignee_id']===(int)$worker['id'] && $o['status']==='pending','Order basics');
 check($o['items']===[['product'=>'Camiseta personalizada — Rojo / XL (CAM-R-XL)','quantity'=>30],['product'=>'Taza','quantity'=>12]],'Items with variants');
 foreach(['Texto: MOBA <b>2026</b>','Entregar antes del viernes','Fecha evento: 2026-12-05','Envío estándar','Calle Mayor 1','pendiente'] as $needle)check(str_contains($o['instructions'],$needle),'Instructions contain '.$needle);

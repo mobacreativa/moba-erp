@@ -29,8 +29,11 @@ final class WorkOrders
         $id=is_string($input['id'] ?? null)?$input['id']:'';
         $old=$id!==''?$this->get($id,$actor):null;
         if ($old['deleted']??false) { throw new InvalidArgumentException('Restaura la orden desde la papelera antes de editarla.'); }
-        foreach (['name','instructions','due_date','quote_id'] as $key) { if (!is_string($input[$key] ?? '')) { throw new InvalidArgumentException('Orden no válida.'); } }
+        foreach (['name','instructions','due_date','quote_id','order_number'] as $key) { if (!is_string($input[$key] ?? '')) { throw new InvalidArgumentException('Orden no válida.'); } }
         $name=trim($input['name'] ?? '');$instructions=trim($input['instructions'] ?? '');$date=$input['due_date'] ?? '';
+        // Número de pedido opcional (p. ej. el del cliente o el de la web); si no llega, se conserva el anterior.
+        $orderNumber=trim(preg_replace('/\s+/u',' ',(string)($input['order_number'] ?? ($old['order_number'] ?? ''))));
+        if (mb_strlen($orderNumber)>80) { throw new InvalidArgumentException('El número de pedido admite como máximo 80 caracteres.'); }
         if ($name==='' || mb_strlen($name)>190 || mb_strlen($instructions)>20000) { throw new InvalidArgumentException('Indica un título y unas instrucciones válidas.'); }
         if ($date!=='' && (!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date) || !checkdate((int)substr($date,5,2),(int)substr($date,8,2),(int)substr($date,0,4)))) { throw new InvalidArgumentException('Fecha no válida.'); }
         $assignee=filter_var($input['assignee_id'] ?? '',FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
@@ -57,7 +60,7 @@ final class WorkOrders
             if($quantity===false) throw new InvalidArgumentException('La cantidad debe ser un número entero mayor que cero.');
             $clean[]=['product'=>trim($item['product']),'quantity'=>$quantity];
         }
-        $doc=['items'=>$clean,'customer_id'=>$customerId,'customer_name'=>$customerName,'payment_method'=>$payment,'name'=>$name,'instructions'=>$instructions,'due_date'=>$date,'assignee_id'=>$assignee,'assignee_name'=>$user['name'],'quote_id'=>$quoteId,'quote_name'=>$quoteName,'status'=>$old['status'] ?? 'pending','progress'=>$old['progress'] ?? '', 'actor'=>$actor['username']];
+        $doc=['items'=>$clean,'customer_id'=>$customerId,'customer_name'=>$customerName,'payment_method'=>$payment,'name'=>$name,'order_number'=>$orderNumber,'instructions'=>$instructions,'due_date'=>$date,'assignee_id'=>$assignee,'assignee_name'=>$user['name'],'quote_id'=>$quoteId,'quote_name'=>$quoteName,'status'=>$old['status'] ?? 'pending','progress'=>$old['progress'] ?? '', 'actor'=>$actor['username']];
         foreach (['source','shopify_order_id','shopify_order_name'] as $key) {
             if (array_key_exists($key,$extra)) { $doc[$key]=(string)$extra[$key]; }
             elseif (isset($old[$key])) { $doc[$key]=$old[$key]; }

@@ -50,6 +50,7 @@ final class ShopifyWebhook
                 'name' => self::text('Shopify ' . $label . ($buyer !== '' ? ' · ' . $buyer : ''), 190),
                 'instructions' => self::instructions($order, $label),
                 'due_date' => '',
+                'order_number' => $label,
                 'quote_id' => '',
                 'customer_id' => $customerId,
                 'assignee_id' => $assignee['id'],
