@@ -87,6 +87,15 @@ const assert=require('node:assert/strict');
  await page.getByText('Ajustes del ticket guardados.').waitFor();
  await page.getByRole('button',{name:'Imprimir ticket de prueba',exact:true}).click();
  assert.equal(await page.locator('#ticket').getAttribute('class'),'w58');
+ // Impresión directa con RawBT (preferencia de este dispositivo): texto de 32 columnas en 58 mm y sin diálogo del navegador.
+ await page.getByLabel('Impresora en este dispositivo',{exact:true}).selectOption('rawbt');
+ await page.getByText('Este dispositivo imprimirá los tickets directamente con RawBT.').waitFor();
+ const text=await page.evaluate(()=>ticketText({id:0,number:'T-X',created_at:'2026-12-15 10:30:00',user_name:'Ana',payment:'cash',total_cents:1250,cash_given_cents:2000,change_cents:750,lines:[{name:'Camiseta con un nombre bastante largo de prueba',quantity:2,unit_cents:625,total_cents:1250}],vat:[{rate:21,base_cents:1033,tax_cents:217}]}));
+ for(const l of text.split('\n'))assert.ok(l.length<=32,'línea demasiado larga: '+l);
+ assert.match(text,/FACTURA SIMPLIFICADA[\s\S]*Nº T-X[\s\S]*15\/12\/2026 10:30[\s\S]*TOTAL\s+12,50 €[\s\S]*Cambio\s+7,50 €/);
+ await page.reload();await page.getByRole('button',{name:'Productos y ticket',exact:true}).click();
+ assert.equal(await page.getByLabel('Impresora en este dispositivo',{exact:true}).inputValue(),'rawbt');
+ await page.getByLabel('Impresora en este dispositivo',{exact:true}).selectOption('browser');
  // Borrar un producto de prueba (con confirmación).
  await page.getByRole('button',{name:'+ Añadir producto',exact:true}).click();
  await dialog.getByLabel('Nombre',{exact:true}).fill('Producto a borrar');await dialog.getByLabel('Precio con IVA (€)',{exact:true}).fill('1');
