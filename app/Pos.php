@@ -48,6 +48,17 @@ final class Pos
         return $this->product($id);
     }
 
+    /** Borra un producto del POS y su imagen. Los tickets ya emitidos guardan nombre y precio, así que no cambian. */
+    public function deleteProduct(array $p, array $actor): array
+    {
+        Users::allow($actor, ['admin']);
+        $product = $this->product((int) ($p['id'] ?? 0));
+        if (!$product) { throw new InvalidArgumentException('El producto no existe o ya se eliminó.'); }
+        $this->db->prepare('DELETE FROM pos_products WHERE id=?')->execute([$product['id']]);
+        if ($product['image']) { @unlink($this->imageDir . '/' . basename($product['image'])); }
+        return ['id' => $product['id'], 'name' => $product['name']];
+    }
+
     public function product(int $id): ?array
     {
         foreach ($this->products() as $p) { if ($p['id'] === $id) { return $p; } }

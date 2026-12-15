@@ -128,7 +128,7 @@ function config() {
   const s = data.settings;
   $('content').innerHTML = `<div class="toolbar"><button type="button" class="primary" data-act="new-product">+ Añadir producto</button></div>
     <div class="card scroll"><table><thead><tr><th>Producto</th><th>Precio (IVA incl.)</th><th>IVA</th><th>Orden</th><th>Estado</th><th></th></tr></thead><tbody>
-    ${data.products.map(p => `<tr><td>${img(p, 'thumb')}<strong>${esc(p.name)}</strong></td><td class="money">${eur(p.price_cents)}</td><td>${String(p.vat).replace('.', ',')} %</td><td>${p.position}</td><td>${p.active ? 'Activo' : 'Inactivo'}</td><td><button type="button" data-edit="${p.id}">Editar</button></td></tr>`).join('') || '<tr><td colspan="6">Todavía no hay productos en el POS.</td></tr>'}
+    ${data.products.map(p => `<tr><td>${img(p, 'thumb')}<strong>${esc(p.name)}</strong></td><td class="money">${eur(p.price_cents)}</td><td>${String(p.vat).replace('.', ',')} %</td><td>${p.position}</td><td>${p.active ? 'Activo' : 'Inactivo'}</td><td><button type="button" data-edit="${p.id}">Editar</button> <button type="button" class="danger" data-delete-product="${p.id}" aria-label="Eliminar ${esc(p.name)}">Eliminar</button></td></tr>`).join('') || '<tr><td colspan="6">Todavía no hay productos en el POS.</td></tr>'}
     </tbody></table></div>
     <form class="card" id="ticket-settings"><h2>Ticket</h2><p class="muted">La cabecera usa los datos de <a href="/?view=erp&amp;section=configuration">Configuración general → Datos de empresa</a>: ${s.company.name ? esc(s.company.name) + (s.company.tax_id ? ' · ' + esc(s.company.tax_id) : ' · <strong>falta el NIF</strong>') : '<strong>sin completar</strong>'}.</p>
       <div class="fields"><label>Ancho del papel<select name="ticket_width" aria-label="Ancho del papel"><option value="80" ${s.ticket_width === '80' ? 'selected' : ''}>80 mm</option><option value="58" ${s.ticket_width === '58' ? 'selected' : ''}>58 mm</option></select></label>
@@ -173,6 +173,13 @@ document.addEventListener('click', async e => {
     if (b.dataset.cash) { cashGiven = b.dataset.cash === 'exact' ? num(cartTotal()) : String(b.dataset.cash); renderCart(); return; }
     if (b.dataset.reprint) { const id = Number(b.dataset.reprint); const s = lastSale?.id === id ? lastSale : sales.cache?.get(id); if (s) printTicket(s); return; }
     if (b.dataset.void) { const id = Number(b.dataset.void); const s = lastSale?.id === id ? lastSale : sales.cache?.get(id); if (s) voidDialog(s); return; }
+    if (b.dataset.deleteProduct) {
+      const p = data.products.find(x => x.id === Number(b.dataset.deleteProduct)); if (!p) return;
+      if (!confirm(`¿Eliminar «${p.name}» del POS?\n\nSe borra definitivamente junto con su imagen. Los tickets ya emitidos no cambian. Si solo quieres ocultarlo, edítalo y desmarca «Activo».`)) return;
+      b.disabled = true;
+      await api('pos_product_delete', {id: p.id}); cart.delete(p.id);
+      await load(); render(); notice(`Producto «${p.name}» eliminado.`); return;
+    }
     if (b.dataset.edit) { productDialog(data.products.find(p => p.id === Number(b.dataset.edit))); return; }
     if (b.dataset.act === 'new-product') { productDialog(); return; }
     if (b.dataset.act === 'clear') { cart.clear(); cashGiven = ''; renderCart(); return; }

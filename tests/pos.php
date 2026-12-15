@@ -75,4 +75,10 @@ $pos->saveSettings(['ticket_width'=>'80','footer'=>'Gracias por su compra'],$adm
 // La imagen solo se sube a productos guardados y con archivo real.
 denied(fn()=>$pos->uploadImage(['id'=>999999],[],$admin),'Guarda');
 denied(fn()=>$pos->uploadImage(['id'=>$shirt['id']],['error'=>UPLOAD_ERR_OK,'tmp_name'=>'/etc/passwd'],$admin),'No se recibió');
+// Borrar productos: solo administración; los tickets ya emitidos no cambian.
+denied(fn()=>$pos->deleteProduct(['id'=>$shirt['id']],$sales));
+$del=$pos->deleteProduct(['id'=>$shirt['id']],$admin);check($del['name']===$shirt['name'] && $pos->product($shirt['id'])===null,'Product deleted');
+denied(fn()=>$pos->deleteProduct(['id'=>$shirt['id']],$admin),'no existe');
+$old=$pos->get($s1['id']);check($old['lines'][0]['name']===$shirt['name'] && $old['total_cents']===3300,'Old ticket unchanged after delete');
+denied(fn()=>$pos->sale(['lines'=>[['product_id'=>$shirt['id'],'quantity'=>1]],'payment'=>'card'],$sales),'disponible');
 echo "POS: productos, permisos, precios del servidor, cambio, IVA, numeración, ventas del día y ajustes OK\n";
