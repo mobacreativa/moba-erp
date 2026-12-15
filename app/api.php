@@ -124,6 +124,7 @@ try {
             'team_task_save' => $tasks->save($input,$actor),
             'team_task_upload' => $tasks->attach($input,$_FILES['file']??[],$actor),
             'pos_product' => $pos->saveProduct($input,$actor),
+            'pos_product_delete' => $pos->deleteProduct($input,$actor),
             'pos_product_image' => $pos->uploadImage($input,$_FILES['file']??[],$actor),
             'pos_sale' => $pos->sale($input,$actor),
             'pos_void' => $pos->void($input,$actor),

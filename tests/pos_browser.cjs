@@ -87,6 +87,14 @@ const assert=require('node:assert/strict');
  await page.getByText('Ajustes del ticket guardados.').waitFor();
  await page.getByRole('button',{name:'Imprimir ticket de prueba',exact:true}).click();
  assert.equal(await page.locator('#ticket').getAttribute('class'),'w58');
+ // Borrar un producto de prueba (con confirmación).
+ await page.getByRole('button',{name:'+ Añadir producto',exact:true}).click();
+ await dialog.getByLabel('Nombre',{exact:true}).fill('Producto a borrar');await dialog.getByLabel('Precio con IVA (€)',{exact:true}).fill('1');
+ await dialog.getByRole('button',{name:'Guardar',exact:true}).click();await dialog.waitFor({state:'hidden'});
+ page.once('dialog',d=>{assert.match(d.message(),/Producto a borrar/);d.accept();});
+ await page.getByRole('button',{name:'Eliminar Producto a borrar',exact:true}).click();
+ await page.getByText('Producto «Producto a borrar» eliminado.').waitFor();
+ assert.equal(await page.getByRole('row',{name:/Producto a borrar/}).count(),0);
  // Móvil: el carrito queda debajo de los productos.
  await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'Venta',exact:true}).click();
  await page.getByRole('button',{name:'Añadir Gorra POS, 8,00 €'}).click();
