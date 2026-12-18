@@ -57,6 +57,28 @@ Cada pedido nuevo de la tienda (evento «Creación de pedido») crea una orden d
 
 Si la clave no coincide, el ERP rechaza el aviso (401). Si falta la configuración o el usuario no es válido, responde con error y Shopify reintenta el envío durante unas horas; el motivo queda en el log de errores de PHP.
 
+## Pedidos de Pedidos Pitos
+
+Cada pedido confirmado en la web Pedidos Pitos (Railway) crea al momento una orden de trabajo con Fuente «Web (Pedidos Pitos)»: productos con referencia, cantidades, observaciones, datos del cliente y dirección de envío, sin precios. El número de pedido es el de la web (p. ej. `2026-00123`). El cliente se vincula por CIF/NIF o email, o se crea en Clientes. Un mismo pedido nunca crea dos órdenes. Las anulaciones posteriores en la web no se sincronizan: se gestionan en la orden.
+
+La web envía el pedido a `https://erp.mobacreativa.com/?webhook=pedidos`, firmado con HMAC-SHA256 y marca de tiempo (cabeceras `X-Moba-Timestamp` y `X-Moba-Signature`; se rechazan avisos de más de 15 minutos). Si el ERP no responde, el pedido se guarda igualmente en la web, que lo marca como «ERP: error» y permite reenviarlo desde el detalle del pedido.
+
+1. En el ERP, Configuración general > Usuarios: elegir o crear el usuario que recibirá los pedidos (rol Producción o Administrador, activo).
+2. Generar una clave aleatoria en la Terminal de cPanel con `openssl rand -hex 32`.
+3. En cPanel > Administrador de archivos, editar `moba-erp/config/local.php` y añadir antes del `];` final, sin compartir la clave en GitHub ni en el chat:
+
+   ```php
+   'pedidos' => [
+       'webhook_secret' => 'LA_CLAVE_GENERADA',
+       'assignee_username' => 'usuario_del_paso_1',
+   ],
+   ```
+
+4. En Railway, en el servicio web de Pedidos Pitos > Variables, añadir `ERP_WEBHOOK_URL=https://erp.mobacreativa.com/?webhook=pedidos` y `ERP_WEBHOOK_SECRET` con la misma clave. Railway vuelve a desplegar la web.
+5. Hacer un pedido de prueba en la web: debe aparecer en Flujo de trabajo una orden «Pedidos Pitos …»; después anular el pedido en la web y eliminar la orden con «Eliminar orden».
+
+Si la clave no coincide o el reloj de un servidor va muy desfasado, el ERP rechaza el aviso (401). Si falta la configuración o el usuario no es válido, responde con error y el motivo queda en el log de errores de PHP.
+
 ## Avisos por correo
 
 Cuando alguien asigna (o reasigna) desde el ERP una orden de trabajo o una tarea general a otro usuario, este recibe un correo desde `noreply@mobacreativa.com` con el título, la fecha de entrega estimada, los productos (sin precios ni datos del cliente) y el enlace al ERP. No se envía si uno se asigna algo a sí mismo ni para las órdenes que crea Shopify. Si el envío falla, la orden o tarea se guarda igualmente y el motivo queda en el log de PHP.

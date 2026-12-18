@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/Records.php';
 require_once __DIR__ . '/WorkOrders.php';
 require_once __DIR__ . '/ShopifyWebhook.php';
+require_once __DIR__ . '/PedidosWebhook.php';
 require_once __DIR__ . '/Pricing.php';
 require_once __DIR__ . '/SupplierSync.php';
 
@@ -14,7 +15,7 @@ $reply = static function (int $status, string $result, array $extra = []): never
     exit;
 };
 $kind = (string) ($_GET['webhook'] ?? '');
-if (!in_array($kind, ['shopify', 'roly'], true)) { $reply(404, 'Webhook desconocido.'); }
+if (!in_array($kind, ['shopify', 'roly', 'pedidos'], true)) { $reply(404, 'Webhook desconocido.'); }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') { $reply(405, 'Usa POST.'); }
 $limit = $kind === 'roly' ? 6000000 : 2000000;
 $length = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
@@ -36,6 +37,24 @@ if ($kind === 'roly') {
     } catch (Throwable $e) {
         error_log('MOBA roly sync: ' . get_class($e) . ': ' . $e->getMessage());
         $reply(500, 'No se pudo importar el bloque. Revisa el log del servidor.');
+    }
+}
+if ($kind === 'pedidos') {
+    // Pedidos de la web Pedidos Pitos (Railway): firma HMAC con marca de tiempo (máx. 15 min).
+    try {
+        $db = new PDO($config['dsn'], $config['user'], $config['password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES => false]);
+        $users = new \Moba\Users($db, $config);
+        $records = new \Moba\Records($db);
+        $hook = new \Moba\PedidosWebhook($db, $records, $users, new \Moba\WorkOrders($records, $users, $db), new \Moba\Customers($db), $config);
+        $out = $hook->handle($body, [
+            'timestamp' => (string) ($_SERVER['HTTP_X_MOBA_TIMESTAMP'] ?? ''),
+            'signature' => (string) ($_SERVER['HTTP_X_MOBA_SIGNATURE'] ?? ''),
+        ]);
+        $reply($out['status'], $out['result'], isset($out['order_id']) ? ['order_id' => $out['order_id']] : []);
+    } catch (Throwable $e) {
+        // Pedidos Pitos guarda el fallo y permite reenviarlo; el detalle queda solo en el log del servidor.
+        error_log('MOBA pedidos webhook: ' . get_class($e) . ': ' . $e->getMessage());
+        $reply(500, 'No se pudo registrar el pedido. Revisa el log del servidor.');
     }
 }
 try {

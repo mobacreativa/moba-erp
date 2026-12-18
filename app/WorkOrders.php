@@ -61,7 +61,7 @@ final class WorkOrders
             $clean[]=['product'=>trim($item['product']),'quantity'=>$quantity];
         }
         $doc=['items'=>$clean,'customer_id'=>$customerId,'customer_name'=>$customerName,'payment_method'=>$payment,'name'=>$name,'order_number'=>$orderNumber,'instructions'=>$instructions,'due_date'=>$date,'assignee_id'=>$assignee,'assignee_name'=>$user['name'],'quote_id'=>$quoteId,'quote_name'=>$quoteName,'status'=>$old['status'] ?? 'pending','progress'=>$old['progress'] ?? '', 'actor'=>$actor['username']];
-        foreach (['source','shopify_order_id','shopify_order_name'] as $key) {
+        foreach (['source','shopify_order_id','shopify_order_name','pedidos_order_id'] as $key) {
             if (array_key_exists($key,$extra)) { $doc[$key]=(string)$extra[$key]; }
             elseif (isset($old[$key])) { $doc[$key]=$old[$key]; }
         }

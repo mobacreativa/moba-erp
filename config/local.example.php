@@ -12,4 +12,9 @@ return [
     //     'assignee_username' => '',       // Usuario (Producción o Administrador) que recibe las órdenes
     //     'shop_domain' => '',             // Opcional: tu-tienda.myshopify.com
     // ],
+    // Pedidos de la web Pedidos Pitos (opcional). Ver DEPLOY.md > Pedidos de Pedidos Pitos.
+    // 'pedidos' => [
+    //     'webhook_secret' => '',          // La misma clave que ERP_WEBHOOK_SECRET en Railway (openssl rand -hex 32)
+    //     'assignee_username' => '',       // Usuario (Producción o Administrador) que recibe las órdenes
+    // ],
 ];
