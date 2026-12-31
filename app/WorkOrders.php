@@ -4,6 +4,9 @@ namespace Moba;
 use InvalidArgumentException;
 final class WorkOrders
 {
+    /** Estados de una orden. «completed» es «Finalizado y no pagado» (las antiguas «Terminada» pasan a ese estado). */
+    public const STATES=['pending','in_progress','blocked','completed','paid'];
+    public const PAYMENTS=['','cash','card','invoiced'];
     public function __construct(private Records $records,private Users $users,private ?\PDO $db=null,private ?Notifier $notifier=null) {}
     public function all(array $actor,bool $deleted=false): array {
         if ($deleted && $actor['role']==='production') { return []; }
@@ -50,7 +53,7 @@ final class WorkOrders
             $customerName=$stmt->fetchColumn();if ($customerName===false) { throw new InvalidArgumentException('Cliente no encontrado.'); }
         }
         $payment=$input['payment_method'] ?? ($old['payment_method'] ?? '');
-        if (!in_array($payment,['','cash','invoiced'],true)) { throw new InvalidArgumentException('Forma de pago no válida.'); }
+        if (!in_array($payment,self::PAYMENTS,true)) { throw new InvalidArgumentException('Forma de pago no válida.'); }
         $items=$input['items']??($old['items']??[]);
         if (!is_array($items)||!array_is_list($items)||count($items)>100) throw new InvalidArgumentException('Añade como máximo 100 productos.');
         $clean=[];
@@ -61,13 +64,34 @@ final class WorkOrders
             $clean[]=['product'=>trim($item['product']),'quantity'=>$quantity];
         }
         $doc=['items'=>$clean,'customer_id'=>$customerId,'customer_name'=>$customerName,'payment_method'=>$payment,'name'=>$name,'order_number'=>$orderNumber,'instructions'=>$instructions,'due_date'=>$date,'assignee_id'=>$assignee,'assignee_name'=>$user['name'],'quote_id'=>$quoteId,'quote_name'=>$quoteName,'status'=>$old['status'] ?? 'pending','progress'=>$old['progress'] ?? '', 'actor'=>$actor['username']];
-        foreach (['source','shopify_order_id','shopify_order_name'] as $key) {
+        if (isset($old['number'])) { $doc['number']=(int)$old['number']; }
+        foreach (['source','shopify_order_id','shopify_order_name','import'] as $key) {
             if (array_key_exists($key,$extra)) { $doc[$key]=(string)$extra[$key]; }
             elseif (isset($old[$key])) { $doc[$key]=$old[$key]; }
         }
-        $saved=$this->records->save('work_order',$doc,$id,(int)($input['version'] ?? 0));
+        if ($old===null) {
+            // Número correlativo: el siguiente al mayor existente (papelera incluida), bloqueando para que no se repita.
+            $own=$this->db && !$this->db->inTransaction();
+            if ($own) { $this->db->beginTransaction(); }
+            try {
+                $doc['number']=$this->nextNumber();
+                $saved=$this->records->save('work_order',$doc,'',0);
+                if ($own) { $this->db->commit(); }
+            } catch (\Throwable $e) { if ($own && $this->db->inTransaction()) { $this->db->rollBack(); } throw $e; }
+        } else {
+            $saved=$this->records->save('work_order',$doc,$id,(int)($input['version'] ?? 0));
+        }
         if ($this->notifier && Notifier::shouldNotify($old,$saved,$actor)) { $this->notifier->order($saved,$actor); }
         return $saved;
+    }
+    private function nextNumber(): int {
+        if ($this->db) {
+            $max=$this->db->query("SELECT MAX(CAST(JSON_VALUE(document,'$.number') AS UNSIGNED)) FROM erp_records WHERE kind='work_order' FOR UPDATE")->fetchColumn();
+            return (int)$max+1;
+        }
+        $max=0;
+        foreach ($this->records->all('work_order') as $o) { $max=max($max,(int)($o['number']??0)); }
+        return $max+1;
     }
     /** Cambia solo la fecha de entrega estimada (vacía = sin fecha). */
     public function due(array $input,array $actor): array {
@@ -84,7 +108,7 @@ final class WorkOrders
         $o=$this->get((string)($input['id'] ?? ''),$actor);
         if ($o['deleted']??false) { throw new InvalidArgumentException('Restaura la orden desde la papelera antes de actualizarla.'); }
         $status=$input['status'] ?? '';$progress=$input['progress'] ?? '';
-        if (!is_string($progress) || mb_strlen($progress)>20000 || !in_array($status,['pending','in_progress','blocked','completed'],true)) { throw new InvalidArgumentException('Estado o nota no válida.'); }
+        if (!is_string($progress) || mb_strlen($progress)>20000 || !in_array($status,self::STATES,true)) { throw new InvalidArgumentException('Estado o nota no válida.'); }
         $o['status']=$status;$o['progress']=$progress;$o['actor']=$actor['username'];
         return $this->records->save('work_order',$o,$o['id'],(int)($input['version'] ?? 0));
     }

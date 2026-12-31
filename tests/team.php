@@ -19,6 +19,7 @@ denied(fn()=>$w->save(['name'=>'Forbidden'],$worker));
 $order=$w->save(['name'=>'Print shirts','instructions'=>'30 red XL, chest logo','due_date'=>'2026-10-05','assignee_id'=>$worker['id'],'items'=>[['product'=>'Shirts','quantity'=>'30'],['product'=>'Mugs','quantity'=>12]]],$root);
 check(count($w->all($worker))===1 && count($w->all($other))===0,'Assignment isolation');
 check($order['order_number']==='','Order number is optional');
+check(is_int($order['number']) && $order['number']>=1,'Correlative number assigned');
 denied(fn()=>$w->get($order['id'],$other));
 denied(fn()=>$w->progress(['id'=>$order['id'],'version'=>1,'status'=>'completed'],$other));
 $updated=$w->progress(['id'=>$order['id'],'version'=>1,'status'=>'in_progress','progress'=>'Cutting'],$worker);
@@ -65,6 +66,16 @@ denied(fn()=>$w->save(['id'=>$extra['id'],'version'=>$kept['version'],'name'=>'N
 denied(fn()=>$w->save(['id'=>$extra['id'],'version'=>$kept['version'],'name'=>'Numbered','order_number'=>['x'],'assignee_id'=>$worker['id']],$root));
 $cleared=$w->save(['id'=>$extra['id'],'version'=>$kept['version'],'name'=>'Numbered','order_number'=>'','assignee_id'=>$worker['id']],$root);
 check($cleared['order_number']==='','Order number cleared');
+// Numeración correlativa: cada orden nueva recibe el siguiente número y lo conserva al editarla o cambiar su estado.
+$n1=$w->save(['name'=>'Seq A','assignee_id'=>$worker['id']],$root);$n2=$w->save(['name'=>'Seq B','assignee_id'=>$worker['id']],$root);
+check($n2['number']===$n1['number']+1,'Numbers are consecutive');
+$n1e=$w->save(['id'=>$n1['id'],'version'=>$n1['version'],'name'=>'Seq A edited','assignee_id'=>$worker['id'],'number'=>999],$root);
+check($n1e['number']===$n1['number'],'Number kept on edit and not writable');
+$paid=$w->progress(['id'=>$n2['id'],'version'=>$n2['version'],'status'=>'paid'],$worker);
+check($paid['status']==='paid' && $paid['number']===$n2['number'],'Finalizado y pagado status');
+$card=$w->save(['id'=>$n1e['id'],'version'=>$n1e['version'],'name'=>'Seq A edited','assignee_id'=>$worker['id'],'payment_method'=>'card'],$root);
+check($card['payment_method']==='card','Card payment');
+denied(fn()=>$w->progress(['id'=>$n2['id'],'version'=>$paid['version'],'status'=>'done'],$worker));
 $changed['active']=false;$u->save($changed,$root);
 check($u->login('worker-test','replacement-password')===null,'Disabled login');
 echo "Users and work orders: roles, assignment, history, trash/restore, order number, revocation OK\n";

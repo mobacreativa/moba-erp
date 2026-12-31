@@ -184,11 +184,12 @@ const assert=require('node:assert/strict');
  await page.getByRole('row',{name:'Camisetas rojas XL 30',exact:true}).waitFor();
  await page.getByRole('row',{name:'Tazas blancas 12',exact:true}).waitFor();
  await page.getByRole('button',{name:'Actualizar trabajo',exact:true}).click();
- await page.getByLabel('Estado',{exact:true}).selectOption('completed');
+ assert.deepEqual(await page.getByLabel('Estado',{exact:true}).locator('option').allTextContents(),['Pendiente','En curso','Bloqueada','Finalizado y pagado','Finalizado y no pagado']);
+ await page.getByLabel('Estado',{exact:true}).selectOption('paid');
  await page.getByLabel('Nota de avance',{exact:true}).fill('Ready for delivery');
  await page.getByRole('button',{name:'Guardar',exact:true}).click();
  await page.locator('#editor').waitFor({state:'hidden'});
- await page.locator('#content').getByText('Terminada').first().waitFor(); // espera a que la vista se recargue tras guardar
+ await page.locator('#content').getByText('Finalizado y pagado').first().waitFor(); // espera a que la vista se recargue tras guardar
  assert.equal(await page.getByRole('button',{name:'Usuarios',exact:true}).count(),0);
  await page.getByRole('link',{name:'Tareas generales',exact:true}).click();
  await page.getByRole('button',{name:'+ Crear tarea',exact:true}).click();
