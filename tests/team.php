@@ -76,6 +76,11 @@ check($paid['status']==='paid' && $paid['number']===$n2['number'],'Finalizado y 
 $card=$w->save(['id'=>$n1e['id'],'version'=>$n1e['version'],'name'=>'Seq A edited','assignee_id'=>$worker['id'],'payment_method'=>'card'],$root);
 check($card['payment_method']==='card','Card payment');
 denied(fn()=>$w->progress(['id'=>$n2['id'],'version'=>$paid['version'],'status'=>'done'],$worker));
+// La fecha de creación importada (created_on) se conserva al editar, aunque esté vacía.
+$imp=$w->save(['name'=>'Imported','assignee_id'=>$worker['id']],$root,['import'=>'excel-test','created_on'=>'2026-03-04 10:27']);
+$imp2=$w->save(['id'=>$imp['id'],'version'=>$imp['version'],'name'=>'Imported edited','assignee_id'=>$worker['id']],$root);
+check($imp2['created_on']==='2026-03-04 10:27' && $imp2['import']==='excel-test','Imported creation date kept');
+
 $changed['active']=false;$u->save($changed,$root);
 check($u->login('worker-test','replacement-password')===null,'Disabled login');
 echo "Users and work orders: roles, assignment, history, trash/restore, order number, revocation OK\n";
