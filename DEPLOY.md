@@ -132,3 +132,10 @@ Las imágenes de los productos del POS se guardan reducidas en `storage/pos-imag
 - Estados de una orden: Pendiente, En curso, Bloqueada, **Finalizado y pagado** y **Finalizado y no pagado** (las antiguas «Terminada» se muestran como «Finalizado y no pagado»).
 - Cada orden tiene un **número correlativo** (`number`) que se asigna al crearla (el siguiente al mayor existente, papelera incluida) y no cambia al editarla. La lista se ordena por ese número, de mayor a menor.
 - Las importaciones desde Excel se hacen con un SQL generado aparte (no se guarda en el repositorio porque contiene datos de clientes); marcan las órdenes con `"import":"excel-maestra"` para poder deshacerlas.
+- Cada producto de una orden admite **cantidad decimal** (hasta 4 decimales) y un **precio por unidad** opcional; la ficha muestra el total por línea y el total de la orden. Los precios los ven todos los usuarios del flujo.
+
+## App en el móvil y «Mantener sesión iniciada»
+
+- El ERP se puede añadir a la pantalla de inicio (iPhone: Safari → Compartir → «Añadir a pantalla de inicio»; Android: Chrome → «Instalar aplicación»). Se abre a pantalla completa con el icono de MOBA (`public/manifest.json`, `public/apple-touch-icon.png`, `public/icon-*.png`).
+- Importa `database/008_remember.sql` en phpMyAdmin para activar la casilla «Mantener la sesión iniciada en este dispositivo (30 días)» de la pantalla de acceso. Sin esa tabla la casilla no aparece y todo funciona como antes.
+- Con la casilla, el dispositivo guarda una llave aleatoria (en la base de datos solo su hash) válida 30 días y la sesión no se cierra por inactividad. La llave deja de valer al cerrar sesión, al cambiar la contraseña o al desactivar el usuario (y, para el administrador principal, al cambiar su contraseña en `config/local.php`). Sin la casilla, la sesión se sigue cerrando tras 30 minutos sin actividad.

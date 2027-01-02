@@ -153,6 +153,7 @@ const assert=require('node:assert/strict');
  await page.getByLabel('Instrucciones de producción (sin precios)').fill('30 red XL shirts');
  await dialog.getByLabel('Producto',{exact:true}).fill('Camisetas rojas XL');
  await dialog.getByLabel('Cantidad',{exact:true}).fill('30');
+ await dialog.getByLabel('Precio por unidad (€)',{exact:true}).fill('2,5');
  await dialog.getByRole('button',{name:'Añadir producto',exact:true}).click();
  await dialog.getByLabel('Producto',{exact:true}).nth(1).fill('Tazas blancas');
  await dialog.getByLabel('Cantidad',{exact:true}).nth(1).fill('12');
@@ -165,6 +166,8 @@ const assert=require('node:assert/strict');
  await page.screenshot({path:'/tmp/moba-work-order.png',fullPage:true});
  await page.getByText('Fecha de creación:').waitFor();
  await page.getByText('Número de pedido: PED-555',{exact:true}).waitFor();
+ await page.getByRole('row',{name:'Camisetas rojas XL 30 2,50 € 75,00 €',exact:true}).waitFor(); // precio por unidad y total de línea
+ await page.getByRole('row',{name:'Total 75,00 €',exact:true}).waitFor();
  await page.getByLabel('Fecha de entrega estimada',{exact:true}).fill('2026-12-15');
  await page.getByText('Fecha de entrega guardada.',{exact:true}).waitFor();
  assert.equal(await page.getByLabel('Fecha de entrega estimada',{exact:true}).inputValue(),'2026-12-15');
@@ -189,8 +192,8 @@ const assert=require('node:assert/strict');
  await page.getByLabel('Contraseña',{exact:true}).fill('browser-test-password');
  await page.getByRole('button',{name:'Entrar',exact:true}).click();
  await page.getByRole('button',{name:'Abrir',exact:true}).click();
- await page.getByRole('row',{name:'Camisetas rojas XL 30',exact:true}).waitFor();
- await page.getByRole('row',{name:'Tazas blancas 12',exact:true}).waitFor();
+ await page.getByRole('row',{name:'Camisetas rojas XL 30 2,50 € 75,00 €',exact:true}).waitFor(); // producción también ve los precios
+ await page.getByRole('row',{name:'Tazas blancas 12 — —',exact:true}).waitFor();
  await page.getByRole('button',{name:'Actualizar trabajo',exact:true}).click();
  assert.deepEqual(await page.getByLabel('Estado',{exact:true}).locator('option').allTextContents(),['Pendiente','En curso','Bloqueada','Finalizado y pagado','Finalizado y no pagado']);
  await page.getByLabel('Estado',{exact:true}).selectOption('paid');

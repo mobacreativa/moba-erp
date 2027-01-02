@@ -59,9 +59,16 @@ final class WorkOrders
         $clean=[];
         foreach($items as $item){
             if(!is_array($item)||!is_string($item['product']??null)||trim($item['product'])===''||mb_strlen($item['product'])>190) throw new InvalidArgumentException('Indica el producto en cada línea.');
-            $quantity=filter_var($item['quantity']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>1000000]]);
-            if($quantity===false) throw new InvalidArgumentException('La cantidad debe ser un número entero mayor que cero.');
-            $clean[]=['product'=>trim($item['product']),'quantity'=>$quantity];
+            $quantity=self::decimal($item['quantity']??null);
+            if($quantity===null || $quantity<=0 || $quantity>1000000) throw new InvalidArgumentException('La cantidad debe ser un número mayor que cero (hasta 4 decimales).');
+            $line=['product'=>trim($item['product']),'quantity'=>$quantity];
+            $rawPrice=$item['price']??'';
+            if($rawPrice!=='' && $rawPrice!==null){
+                $price=self::decimal($rawPrice);
+                if($price===null || $price<0 || $price>10000000) throw new InvalidArgumentException('El precio por unidad debe ser un número en euros (hasta 4 decimales).');
+                $line['price']=$price;
+            }
+            $clean[]=$line;
         }
         $doc=['items'=>$clean,'customer_id'=>$customerId,'customer_name'=>$customerName,'payment_method'=>$payment,'name'=>$name,'order_number'=>$orderNumber,'instructions'=>$instructions,'due_date'=>$date,'assignee_id'=>$assignee,'assignee_name'=>$user['name'],'quote_id'=>$quoteId,'quote_name'=>$quoteName,'status'=>$old['status'] ?? 'pending','progress'=>$old['progress'] ?? '', 'actor'=>$actor['username']];
         if (isset($old['number'])) { $doc['number']=(int)$old['number']; }
@@ -83,6 +90,15 @@ final class WorkOrders
         }
         if ($this->notifier && Notifier::shouldNotify($old,$saved,$actor)) { $this->notifier->order($saved,$actor); }
         return $saved;
+    }
+    /** Número positivo con hasta 4 decimales (admite coma decimal); entero si no tiene decimales. Null si no es válido. */
+    public static function decimal(mixed $v): int|float|null {
+        if (is_int($v)) { return $v; }
+        if (is_float($v)) { $v=rtrim(rtrim(number_format($v,6,'.',''),'0'),'.'); }
+        if (!is_string($v)) { return null; }
+        $v=str_replace(',','.',trim($v));
+        if (!preg_match('/^\d{1,8}(\.\d{1,4})?$/D',$v)) { return null; }
+        return str_contains($v,'.') && (float)$v!=floor((float)$v) ? round((float)$v,4) : (int)$v;
     }
     private function nextNumber(): int {
         if ($this->db) {

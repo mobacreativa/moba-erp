@@ -49,7 +49,7 @@ denied(fn()=>$w->trash(['id'=>$order['id'],'version'=>$gone['version']],$worker,
 $back=$w->trash(['id'=>$order['id'],'version'=>$gone['version']],$root,true);
 check($back['deleted']===false && count($w->all($worker))===1 && $back['items']===$updated['items'] && $back['status']==='in_progress','Restore keeps content');
 check(count($r->history('work_order',$order['id']))===6,'Trash and restore keep history');
-foreach([0,-1,1.5,'abc'] as $bad)denied(fn()=>$w->save(['name'=>'Bad','assignee_id'=>$worker['id'],'items'=>[['product'=>'Test','quantity'=>$bad]]],$root));
+foreach([0,-1,'1.23456','abc',2000000] as $bad)denied(fn()=>$w->save(['name'=>'Bad','assignee_id'=>$worker['id'],'items'=>[['product'=>'Test','quantity'=>$bad]]],$root));
 denied(fn()=>$w->save(['name'=>'Bad','assignee_id'=>$worker['id'],'items'=>[['product'=>'','quantity'=>1]]],$root));
 $session=['authenticated'=>true,'user_id'=>$worker['id'],'user_version'=>$identity['session_version']];
 check($u->current($session)!==null,'Active session');
@@ -81,6 +81,15 @@ $imp=$w->save(['name'=>'Imported','assignee_id'=>$worker['id']],$root,['import'=
 $imp2=$w->save(['id'=>$imp['id'],'version'=>$imp['version'],'name'=>'Imported edited','assignee_id'=>$worker['id']],$root);
 check($imp2['created_on']==='2026-03-04 10:27' && $imp2['import']==='excel-test','Imported creation date kept');
 
+// Productos con cantidad decimal y precio por unidad opcional (coma decimal admitida).
+$priced=$w->save(['name'=>'Priced','assignee_id'=>$worker['id'],'items'=>[['product'=>'Lona','quantity'=>'1,6','price'=>'25,5'],['product'=>'Pitos','quantity'=>150,'price'=>'0.085'],['product'=>'Sin precio','quantity'=>'2','price'=>'']]],$root);
+check($priced['items']===[['product'=>'Lona','quantity'=>1.6,'price'=>25.5],['product'=>'Pitos','quantity'=>150,'price'=>0.085],['product'=>'Sin precio','quantity'=>2]],'Decimal quantity and unit price');
+$seen=$w->progress(['id'=>$priced['id'],'version'=>$priced['version'],'status'=>'in_progress'],$worker);
+check($seen['items']===$priced['items'],'Prices kept on progress');
+denied(fn()=>$w->save(['name'=>'Bad','assignee_id'=>$worker['id'],'items'=>[['product'=>'X','quantity'=>'0']]],$root));
+denied(fn()=>$w->save(['name'=>'Bad','assignee_id'=>$worker['id'],'items'=>[['product'=>'X','quantity'=>'1,23456']]],$root));
+denied(fn()=>$w->save(['name'=>'Bad','assignee_id'=>$worker['id'],'items'=>[['product'=>'X','quantity'=>1,'price'=>'-3']]],$root));
+denied(fn()=>$w->save(['name'=>'Bad','assignee_id'=>$worker['id'],'items'=>[['product'=>'X','quantity'=>1,'price'=>'abc']]],$root));
 $changed['active']=false;$u->save($changed,$root);
 check($u->login('worker-test','replacement-password')===null,'Disabled login');
 echo "Users and work orders: roles, assignment, history, trash/restore, order number, revocation OK\n";

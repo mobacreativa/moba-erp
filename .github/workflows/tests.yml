@@ -56,6 +56,7 @@ jobs:
           php -r '$db = new PDO(getenv("MOBA_TEST_DSN"), getenv("MOBA_TEST_USER"), getenv("MOBA_TEST_PASSWORD")); $db->exec(file_get_contents("database/005_supplier_items.sql")); $db->exec(file_get_contents("database/005_supplier_items.sql"));'
           php tests/roly.php
           php -r '$db = new PDO(getenv("MOBA_TEST_DSN"), getenv("MOBA_TEST_USER"), getenv("MOBA_TEST_PASSWORD")); $db->exec(file_get_contents("database/006_pos.sql")); $db->exec(file_get_contents("database/006_pos.sql")); $db->exec(file_get_contents("database/007_pos_void.sql")); $db->exec(file_get_contents("database/007_pos_void.sql"));'
+          php -r '$db = new PDO(getenv("MOBA_TEST_DSN"), getenv("MOBA_TEST_USER"), getenv("MOBA_TEST_PASSWORD")); $db->exec(file_get_contents("database/008_remember.sql")); $db->exec(file_get_contents("database/008_remember.sql"));'
           php tests/pos.php
           php tests/configure.php
       - name: HTTP authentication and customer flow
@@ -74,6 +75,7 @@ jobs:
           python3 tests/thumb_http.py
           bash tests/roly_runner.sh
           bash tests/jhk_runner.sh
+          python3 tests/remember_http.py
           python3 tests/web_flow.py
       - name: Browser dependencies
         if: matrix.php == '8.2'
