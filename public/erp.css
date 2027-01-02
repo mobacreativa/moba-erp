@@ -156,6 +156,10 @@ td.empty,td[colspan]{color:var(--muted);text-align:center;padding:28px}
 .tag-paid{background:#e2efe4;color:#2d6a3e}
 .tag-unpaid{background:#f6ead2;color:#8a5a12}
 td .tag{white-space:nowrap}
+.search-field{display:block;max-width:640px;margin-bottom:12px}
+.search-field input{width:100%}
+.list-count{margin:4px 0 8px}
+p.more{text-align:center;margin:12px 0}
 .order-no{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 
 /* Diálogos */

@@ -176,6 +176,14 @@ const assert=require('node:assert/strict');
  await page.getByRole('button',{name:'Restaurar',exact:true}).click();
  await page.getByText('Papelera (0)',{exact:true}).waitFor();
  await page.getByRole('row',{name:/Browser work order/}).waitFor();
+ // Buscador general del flujo: producto de la orden (sin tildes ni mayúsculas), nº de pedido y sin resultados.
+ const search=page.getByLabel('Buscar',{exact:true});
+ await search.fill('TAZAS blancas');await page.getByText(/^1 de \d+ órdenes$/).waitFor();
+ await page.getByRole('row',{name:/Browser work order/}).waitFor();
+ await search.fill('ped-555');await page.getByRole('row',{name:/Browser work order/}).waitFor();
+ await search.fill('camisetas inexistente');await page.getByText('No hay órdenes que coincidan con los filtros.').waitFor();
+ assert.equal(await search.evaluate(e=>e===document.activeElement),true); // escribir no pierde el foco
+ await page.getByRole('button',{name:'Limpiar filtros',exact:true}).click();await page.getByRole('row',{name:/Browser work order/}).waitFor();
  await page.getByRole('button',{name:'Cerrar sesión',exact:true}).click();
  await page.getByLabel('Usuario',{exact:true}).fill('browser-operator');
  await page.getByLabel('Contraseña',{exact:true}).fill('browser-test-password');
