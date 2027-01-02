@@ -126,3 +126,9 @@ Menú «POS»: venta rápida con botones (imagen, nombre y precio), cantidades, 
 4. En el diálogo de impresión del navegador, la primera vez: elegir la impresora de tickets, márgenes «Ninguno» y desactivar «Encabezados y pies de página». Para imprimir sin diálogo en un equipo dedicado, abrir Chrome con `--kiosk-printing` (usa la impresora predeterminada).
 
 Las imágenes de los productos del POS se guardan reducidas en `storage/pos-images` (fuera de la web): incluir `storage/` en las copias de seguridad.
+
+## Flujo de trabajo: estados y numeración
+
+- Estados de una orden: Pendiente, En curso, Bloqueada, **Finalizado y pagado** y **Finalizado y no pagado** (las antiguas «Terminada» se muestran como «Finalizado y no pagado»).
+- Cada orden tiene un **número correlativo** (`number`) que se asigna al crearla (el siguiente al mayor existente, papelera incluida) y no cambia al editarla. La lista se ordena por ese número, de mayor a menor.
+- Las importaciones desde Excel se hacen con un SQL generado aparte (no se guarda en el repositorio porque contiene datos de clientes); marcan las órdenes con `"import":"excel-maestra"` para poder deshacerlas.
