@@ -7,6 +7,13 @@ declare(strict_types=1);
  * $spa: en la pantalla de presupuestos (erp.js) Inicio, Presupuestos, Productos y Configuración
  * son botones que cambian de vista sin recargar.
  */
+/** Etiquetas para instalar el ERP en la pantalla de inicio (iPhone, iPad y Android) y abrirlo a pantalla completa. */
+function moba_app_meta(): string
+{
+    return '<link rel="manifest" href="/manifest.json"><link rel="icon" href="/icon-192.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">'
+        . '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="MOBA ERP"><meta name="theme-color" content="#22211f">';
+}
+
 function moba_sidebar(array $actor, string $current, bool $spa = false): string
 {
     $office = ($actor['role'] ?? '') !== 'production';

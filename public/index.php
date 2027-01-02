@@ -3,6 +3,7 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/app/Customers.php';
 require dirname(__DIR__) . '/app/Auth.php';
 require dirname(__DIR__) . '/app/Users.php';
+require dirname(__DIR__) . '/app/Remember.php';
 require dirname(__DIR__) . '/app/layout.php';
 use Moba\Customers;
 use Moba\Auth;
@@ -10,6 +11,13 @@ use Moba\Auth;
 function e(mixed $value): string { return htmlspecialchars(is_scalar($value) ? (string) $value : '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
 function field(array $input, string $key): string { return isset($input[$key]) && is_string($input[$key]) ? $input[$key] : ''; }
 function redirect(string $location = '/'): never { header('Location: '.$location); exit; }
+function moba_start_session(array $identity, bool $remember): void {
+    $_SESSION['authenticated'] = true;
+    $_SESSION['user_id'] = (int)$identity['id'];
+    $_SESSION['user_version'] = (int)$identity['session_version'];
+    $_SESSION['remember'] = $remember;
+    $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
+}
 
 if (!in_array(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), ['/', '/index.php'], true)) {
     http_response_code(404);
@@ -38,9 +46,11 @@ if (($config['secure_cookie'] ?? true) && ($_SERVER['HTTPS'] ?? '') !== 'on') {
 if ($config['secure_cookie'] ?? true) { header('Strict-Transport-Security: max-age=31536000'); }
 if (isset($_GET['webhook'])) { require dirname(__DIR__) . '/app/webhook.php'; exit; }
 ini_set('session.use_strict_mode', '1');
+ini_set('session.gc_maxlifetime', '43200'); // el cierre por inactividad lo decide la comprobación de last_seen
 session_set_cookie_params(['httponly' => true, 'secure' => $config['secure_cookie'] ?? true, 'samesite' => 'Strict']);
 session_start();
-if (isset($_SESSION['last_seen']) && time() - $_SESSION['last_seen'] > 1800) {
+// Sin «Mantener sesión iniciada», la sesión se cierra tras 30 minutos sin actividad.
+if (isset($_SESSION['last_seen']) && empty($_SESSION['remember']) && time() - $_SESSION['last_seen'] > 1800) {
     $_SESSION = [];
     session_regenerate_id(true);
 }
@@ -55,6 +65,11 @@ $query = substr(field($_GET, 'q'), 0, 160);
 try {
     $db = new PDO($config['dsn'], $config['user'], $config['password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES => false]);
     $users = new \Moba\Users($db,$config);
+    $remember = new \Moba\Remember($db,$users,$config);
+    if (empty($_SESSION['authenticated']) && ($identity = $remember->restore())) {
+        session_regenerate_id(true);
+        moba_start_session($identity,true);
+    }
     $actor = $users->current($_SESSION);
     if (!$actor) { unset($_SESSION['authenticated']); }
     if (isset($_GET['thumb'])) { if (!$actor) { http_response_code(403); exit; } require dirname(__DIR__) . '/app/thumb.php'; exit; }
@@ -82,14 +97,14 @@ try {
             }
             $db->prepare('DELETE FROM login_attempts WHERE ip_hash=?')->execute([$ip]);
             session_regenerate_id(true);
-            $_SESSION['authenticated'] = true;
-            $_SESSION['user_id'] = (int)$identity['id'];
-            $_SESSION['user_version'] = (int)$identity['session_version'];
+            $keep = field($_POST, 'remember') === '1' && $remember->available();
+            moba_start_session($identity,$keep);
             $_SESSION['csrf'] = bin2hex(random_bytes(32));
+            if ($keep) { $remember->issue($identity); }
             redirect();
         }
         if (empty($_SESSION['authenticated'])) { http_response_code(403); throw new InvalidArgumentException('Inicia sesión para continuar.'); }
-        if ($action === 'logout') { $_SESSION = []; session_destroy(); redirect(); }
+        if ($action === 'logout') { $remember->forget(); $_SESSION = []; session_destroy(); redirect(); }
         \Moba\Users::allow($actor,['admin','sales']);
         if ($action === 'save_customer') {
             $idText = field($_POST, 'id');
@@ -128,11 +143,11 @@ if (!empty($_SESSION['authenticated']) && (field($_GET,'view') === 'erp' || (fie
 }
 ?>
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?= empty($_SESSION['authenticated']) ? 'Acceso' : 'Clientes' ?> · MOBA ERP</title><link rel="stylesheet" href="/erp.css?v=20261231"></head>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><?= moba_app_meta() ?><title><?= empty($_SESSION['authenticated']) ? 'Acceso' : 'Clientes' ?> · MOBA ERP</title><link rel="stylesheet" href="/erp.css?v=20270102b"></head>
 <?php if (empty($_SESSION['authenticated'])): ?>
 <body class="login-page"><main><section class="login card"><p class="muted">Acceso privado.</p>
 <?php if ($error): ?><p class="error" role="alert"><?= e($error) ?></p><?php endif ?>
-<form method="post"><input type="hidden" name="action" value="login"><input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>"><label>Usuario<input name="username" required autocomplete="username" maxlength="80"></label><label>Contraseña<input type="password" name="password" required autocomplete="current-password"></label><button class="primary">Entrar</button></form></section></main></body></html>
+<form method="post"><input type="hidden" name="action" value="login"><input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>"><label>Usuario<input name="username" required autocomplete="username" maxlength="80"></label><label>Contraseña<input type="password" name="password" required autocomplete="current-password"></label><?php if (isset($remember) && $remember->available()): ?><label class="check"><input type="checkbox" name="remember" value="1"> Mantener la sesión iniciada en este dispositivo (30 días)</label><?php endif ?><button class="primary">Entrar</button></form></section></main></body></html>
 <?php exit; endif ?>
 <body><?= moba_sidebar($actor ?? [], 'customers') ?><main><header><p class="eyebrow">AGENDA COMERCIAL</p><h1>Clientes</h1>
 <?php if ($error): ?><p class="error" role="alert"><?= e($error) ?></p><?php endif ?>
